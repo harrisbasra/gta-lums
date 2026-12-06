@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+# reference photos and imagery are for understanding only and are never published
+reference/
+data/raw/
+.vite/
+.env*

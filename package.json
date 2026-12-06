@@ -1,0 +1,34 @@
+{
+  "name": "gta-lums",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A fan-made open-world walkabout of the LUMS campus in Lahore, built from OpenStreetMap with three.js.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "data:fetch": "node scripts/fetch-osm.mjs",
+    "data:trees": "python3 scripts/detect-trees.py",
+    "data:build": "node scripts/build-campus.mjs",
+    "data:report": "node scripts/build-campus.mjs --verbose",
+    "lint": "eslint .",
+    "format": "prettier --write \"src/**/*.js\" \"scripts/**/*.mjs\"",
+    "check": "node scripts/check.mjs && eslint ."
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "eslint": "^10.0.0",
+    "globals": "^16.0.0",
+    "prettier": "^3.10.2",
+    "vite": "^8.4.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
