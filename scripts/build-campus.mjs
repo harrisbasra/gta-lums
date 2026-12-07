@@ -134,7 +134,10 @@ for (const e of osm) {
   if (!t.building || t.building === 'no') continue;
   const key = `${e.type[0]}${e.id}`;
   const o = OVR[key] || {};
-  for (const poly of polygonsOf(e)) {
+  if (o.hide) continue; // a stray OSM fragment of a building that has a corrected footprint
+  // a corrected footprint traced from imagery replaces OSM's outline (fix OSM upstream too!)
+  const polys = o.footprint ? [{ outer: o.footprint.map(([lat, lon]) => project(lat, lon)), holes: [] }] : polygonsOf(e);
+  for (const poly of polys) {
     const [cx, cz] = centroid(poly.outer);
     const onCampus = inCampus(cx, cz);
     if (!onCampus && distToPoly(cx, cz, campus) > 420) continue; // keep a ring of DHA you can see over the wall
@@ -312,9 +315,14 @@ for (const e of osm) {
 
 // ---------- trees ----------
 const trees = [];
+const campusRings = buildings.filter((b) => b.campus && b.style !== 'canopy').map((b) => {
+  const p = []; for (let i = 0; i < b.outer.length; i += 2) p.push([b.outer[i], b.outer[i + 1]]);
+  return p;
+});
 for (const [lat, lon, r] of treesLL) {
   const [x, z] = project(lat, lon);
   if (!inCampus(x, z)) continue;
+  if (campusRings.some((ring) => inPoly(x, z, ring))) continue; // corrected footprints can swallow a traced tree
   trees.push(r1(x), r1(z), r);
 }
 
