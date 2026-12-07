@@ -32,7 +32,7 @@ hand-curated ───────────────> data/buildings.json 
 
 ## Systems
 
-A system is `src/game/<name>.js` with a default-exported class. `Game.init()` loads, in this order, any of: `audio`, `effects`, `vehicles`, `weapons`, `peds`, `wanted`, `hud`, `menu`, `wheel`, `switcher`, `missions`, constructs it with `new System(game)`, stores it as `game.<name>`, then calls `await init(game)`. Each frame the game calls `update(dt, game)` on every system, moves the player, steps physics, then `lateUpdate(dt, game)`, moves the camera, renders, and calls `afterRender(dt, game)`. `dt` is already scaled by `game.timeScale` (slow motion in the wheels).
+A system is `src/game/<name>.js` with a default-exported class. `Game.init()` loads, in this order, any of: `audio`, `effects`, `vehicles`, `weapons`, `peds`, `wanted`, `hud`, `menu`, `wheel`, `switcher`, `missions`, `save`, constructs it with `new System(game)`, stores it as `game.<name>`, then calls `await init(game)`. Each frame the game calls `update(dt, game)` on every system, moves the player, steps physics, then `lateUpdate(dt, game)`, moves the camera, renders, and calls `afterRender(dt, game)`. `dt` is already scaled by `game.timeScale` (slow motion in the wheels).
 
 Systems talk through `game.<other>?.method()` and must cope with the other system being absent.
 
@@ -70,6 +70,12 @@ Systems talk through `game.<other>?.method()` and must cope with the other syste
 `pos` (Vector3, feet), `vel`, `heading`, `speed`, `grounded`, `health` (0-100), `armour` (0-100), `stamina`, `vehicle` (null or the Vehicle being driven), `dead`, `char` (Character), `obj` (root Object3D), `body`/`collider` (kinematic capsule), `setEnabled(bool)`, `place(x, z, heading, y)`, `hurt(n)`, `def` (`{id, name, tag, blurb, look}`).
 
 `Character` (`src/player/character.js`): `root`, `hold(mesh)` puts a mesh in the right hand, `animate(dt, {speed, air, aiming, aimPitch, driving, twoHanded})`, body pivots `hips, spine, neck, head, arms[{shoulder, elbow, hand}], legs[{hip, knee}]`.
+
+## Startup, saves and sign-in
+
+- `src/ui/startup.js` owns everything before play: the legal splash, the loading screen (artwork in `public/art/`, tips, progress), the main menu over a scripted aerial flyover (Story Mode, Online, Settings, Credits) and the New Game intro. While it runs, `game.state` is `'title'` (menus) or `'cutscene'` (intro), and `game.cinematic`, when set, drives the camera instead of the follow camera. It ends in `startup.enterPlay()` with `game.state = 'play'`.
+- `src/game/save.js` (`game.save`): manual slots `slot1`-`slot3`, `auto` (every 3 minutes of play and after a mission passes), `save(slot)`, `load(slot)`, `list()`. Stored in localStorage (`gta-lums-saves-v1`). A save holds each character's position, health and armour, weapons, cash, stats, missions passed, the hour and settings.
+- `src/core/cloud.js` syncs saves to Firebase (`players/{uid}/slots/{slotId}`) when you sign in, merging local and cloud copies (newest wins, the other is kept as `<slot>-backup`). The Firebase SDK is only loaded when `src/core/firebase-config.js` has a config. Rules are in `firestore.rules`; setup in [FIREBASE.md](FIREBASE.md).
 
 ## Accuracy rules
 

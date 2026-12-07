@@ -1,0 +1,45 @@
+rules_version = '2';
+
+// Cloud saves for GTA LUMS (src/core/cloud.js). Each signed-in player can read and write only
+// their own players/{uid} document and its slots; every other path is denied.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    // players/{uid} = { name, updatedAt }
+    function validProfile(d) {
+      return d.keys().hasOnly(['name', 'updatedAt'])
+        && d.name is string && d.name.size() <= 80
+        && d.updatedAt == request.time;
+    }
+
+    // players/{uid}/slots/{slotId} = { v, savedAt, summary, data, updatedAt }
+    function validSlot(d) {
+      return d.keys().hasOnly(['v', 'savedAt', 'summary', 'data', 'updatedAt'])
+        && d.keys().hasAll(['v', 'savedAt', 'summary', 'data', 'updatedAt'])
+        && d.v is int && d.v >= 1 && d.v <= 100
+        && d.savedAt is number && d.savedAt > 0
+        && d.summary is map && d.summary.size() <= 12
+        && d.data is string && d.data.size() <= 200000
+        && d.updatedAt == request.time;
+    }
+
+    match /players/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid) && validProfile(request.resource.data);
+
+      match /slots/{slotId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && slotId.matches('^(slot[1-3]|auto)(-backup)?$')
+          && validSlot(request.resource.data);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -10,15 +10,16 @@ import { flatToRing } from '../core/geom.js';
 import { buildingAt } from '../world/buildings.js';
 
 export class Game {
-  constructor({ renderer, scene, camera, atmosphere, world, settings, quality }) {
-    Object.assign(this, { renderer, scene, camera, atmosphere, world, settings, quality });
+  constructor({ renderer, scene, camera, atmosphere, world, settings, quality, startup }) {
+    Object.assign(this, { renderer, scene, camera, atmosphere, world, settings, quality, startup });
     this.pixelCap = renderer.getPixelRatio();
     this.frameMs = 16;
     this.lastScale = 0;
     this.clock = new THREE.Clock();
     this.systems = [];
     this.timeScale = 1;
-    this.state = 'title'; // title | play | paused | wheel | switching | dead
+    this.state = 'title'; // title | play | paused | wheel | switching | dead | cutscene
+    this.cinematic = null; // (dt) => {} moves the camera instead of the follow camera (intro cuts)
     this.hudEl = document.getElementById('hud');
     this.stats = { distanceFoot: 0, distanceDriven: 0, shots: 0, hits: 0, kills: 0, carsStolen: 0, crashes: 0, explosions: 0, deaths: 0, busted: 0, playTime: 0, maxStars: 0, jumps: 0 };
     this.cash = 2500;
@@ -46,7 +47,7 @@ export class Game {
     // optional systems: loaded if present so the game still runs while they are being built
     const modules = import.meta.glob('./*.js');
     const core = new URLSearchParams(location.search).has('core'); // ?core: world and player only
-    for (const mod of core ? [] : ['audio', 'effects', 'vehicles', 'weapons', 'peds', 'wanted', 'hud', 'menu', 'wheel', 'switcher', 'missions']) {
+    for (const mod of core ? [] : ['audio', 'effects', 'vehicles', 'weapons', 'peds', 'wanted', 'hud', 'menu', 'wheel', 'switcher', 'missions', 'save']) {
       const load = modules[`./${mod}.js`];
       if (!load) continue;
       const m = await load();
@@ -80,7 +81,9 @@ export class Game {
   }
 
   start() {
-    this.showTitle();
+    // the GTA-style startup (src/ui/startup.js) owns the title flow; the plain title is a fallback
+    if (this.startup) this.startup.ready(this);
+    else this.showTitle();
     this.renderer.setAnimationLoop(() => this.frame());
   }
 
@@ -88,31 +91,38 @@ export class Game {
     const t = document.createElement('div');
     t.className = 'title';
     t.innerHTML = `<div class="logo"><span class="g">GTA</span><span class="l">LUMS</span></div>
-      <div class="tag">The whole LUMS campus, built from real map data. Walk it, drive it, wreck it.</div>
       <div class="press">CLICK TO PLAY</div>`;
     document.body.appendChild(t);
+    document.getElementById('loading')?.classList.add('done');
+    document.getElementById('legal')?.remove();
     this.titleCam = 0;
-    const go = () => {
+    t.addEventListener('click', () => {
       t.remove();
       this.state = 'play';
       this.input.lock();
       this.audio?.unlock?.();
       this.notify?.('Welcome to LUMS. Press <kbd>Esc</kbd> for the map and menu.');
-    };
-    t.addEventListener('click', go, { once: true });
+    }, { once: true });
   }
 
   frame() {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const input = this.input;
     if (this.state === 'title') {
-      // slow orbit over campus behind the title
-      this.titleCam += dt * 0.04;
-      this.camera.position.set(Math.cos(this.titleCam) * 150 - 40, 60, Math.sin(this.titleCam) * 150);
-      this.camera.lookAt(-40, 5, 0);
-      this.atmosphere.update(new THREE.Vector3(0, 0, 0), this.camera);
-      this.world.streamer.update(this.camera.position);
-      this.renderer.render(this.scene, this.camera);
+      // no simulation behind the title: the startup flies the camera and says when to draw (30 fps)
+      let draw = true;
+      if (this.startup) draw = this.startup.frame(dt);
+      else {
+        this.titleCam += dt * 0.04;
+        this.camera.position.set(Math.cos(this.titleCam) * 150 - 40, 60, Math.sin(this.titleCam) * 150);
+        this.camera.lookAt(-40, 5, 0);
+      }
+      if (draw) {
+        this.atmosphere.update(this.startup?.centre || this.titleFocus || (this.titleFocus = new THREE.Vector3()), this.camera);
+        this.world.streamer.update(this.camera.position);
+        this.renderer.render(this.scene, this.camera);
+      }
+      this.hud?.afterRender(dt, this); // hides itself in the title
       input.endFrame();
       return;
     }
@@ -140,7 +150,8 @@ export class Game {
       for (const o of this.players) if (o !== p && !o.vehicle) o.idle(sdt);
       this.physics.step(dt, this.timeScale);
       for (const s of this.systems) s.lateUpdate?.(sdt, this);
-      if (this.state !== 'switching') {
+      if (this.cinematic) this.cinematic(dt);
+      else if (this.state !== 'switching') {
         const target = p.vehicle ? p.vehicle.cameraTarget() : p.pos;
         const mode = p.vehicle ? 'drive' : aiming ? 'aim' : 'foot';
         this.cam.update(dt, target, mode, p.vehicle ? p.vehicle.heading : p.heading, p.vehicle ? p.vehicle.speed : p.speed);

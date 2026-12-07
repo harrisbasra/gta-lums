@@ -1,4 +1,5 @@
-// Pause menu: MAP (pan / zoom / waypoints), BRIEF, STATS, SETTINGS, CONTROLS, CHARACTERS, CREDITS.
+// Pause menu: MAP (pan / zoom / waypoints), BRIEF, STATS, SETTINGS, CONTROLS, CHARACTERS, GAME
+// (save / load slots, sign in for cloud saves; built by save.js), CREDITS.
 // Esc or P toggles it (or losing pointer lock while playing); M opens it on the map. Works with
 // mouse, keyboard (Q/E switch tabs, WASD and +/- move the map, Enter sets a waypoint) and gamepad
 // (LB/RB tabs, sticks pan, triggers zoom, A waypoint, X clear, B/Start resume).
@@ -8,7 +9,7 @@ import { saveSettings } from '../ui/settings.js';
 import { mapCanvas, mapLabels, collectBlips, drawBlip, drawArrow, whereText, charColor, placeAt, shortName, posOf, SCALE } from '../ui/mapdata.js';
 import { portrait } from '../ui/portrait.js';
 
-const TABS = [['map', 'Map'], ['brief', 'Brief'], ['stats', 'Stats'], ['settings', 'Settings'], ['controls', 'Controls'], ['characters', 'Characters'], ['credits', 'Credits']];
+const TABS = [['map', 'Map'], ['brief', 'Brief'], ['stats', 'Stats'], ['settings', 'Settings'], ['controls', 'Controls'], ['characters', 'Characters'], ['game', 'Game'], ['credits', 'Credits']];
 
 export default class Menu {
   constructor(game) {
@@ -74,6 +75,7 @@ export default class Menu {
   /** Close from inside a key handler: lock now (it is a user gesture), change state on the next frame. */
   key(e) {
     if (!this.el) return;
+    if (e.target.closest?.('input, select, textarea')) return; // typing in a form (GAME tab sign-in)
     const fresh = performance.now() - this.openedAt < 300;
     if ((e.code === 'Escape' || e.code === 'KeyP') && !fresh) {
       this.game.input.lock();
@@ -513,6 +515,12 @@ export default class Menu {
         g.switcher?.switchTo(i);
       };
     }
+  }
+
+  // ---------------------------------------------------------------- GAME (saves, profile)
+  tab_game(main) {
+    if (this.game.save) this.game.save.tabGame(main, this);
+    else main.innerHTML = '<div class="tab"><h2>Game</h2><p>Saving is not available in this build.</p></div>';
   }
 
   // ---------------------------------------------------------------- CREDITS

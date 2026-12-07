@@ -66,7 +66,14 @@ export default class Hud {
     this.$.loc.style.opacity = 0;
     this.$.speedo.style.display = 'none';
 
+    // spinning save icon, outside .hudroot so it also shows under the pause menu
+    this.saveEl = document.createElement('div');
+    this.saveEl.className = 'saveicon';
+    this.saveEl.innerHTML = '<span>Saving</span><i></i>';
+    this.el.appendChild(this.saveEl);
+
     game.hudApi = {
+      saving: (ms) => this.saving(ms),
       help: (html, ms) => this.help(html, ms),
       banner: (title, sub, kind, ms) => this.banner(title, sub, kind, ms),
       feed: (text) => this.feed(text),
@@ -84,6 +91,13 @@ export default class Hud {
     this.addLog(html);
     clearTimeout(this.helpTimer);
     if (ms > 0) this.helpTimer = setTimeout(() => { h.style.opacity = 0; }, ms);
+  }
+
+  /** Show the spinning save icon for ms milliseconds. */
+  saving(ms = 1800) {
+    this.saveEl.classList.add('on');
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => this.saveEl.classList.remove('on'), ms);
   }
 
   banner(title, sub = '', kind = 'passed', ms = 5000) {

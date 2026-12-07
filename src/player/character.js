@@ -128,12 +128,13 @@ function personMaterial(look) {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, m.userData.uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float region;\nvarying float vRegion;\nvarying vec3 vLocal;')
+      .replace('#include <common>', '#include <common>\nattribute float region;\nflat varying float vRegion;\nvarying vec3 vLocal;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRegion = region;\nvLocal = position;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform vec3 cSkin, cShirt, cPants, cShoes, cForearm, cThigh, cHips;
-varying float vRegion;
+// flat: a triangle that spans two regions must not blend through the codes in between
+flat varying float vRegion;
 varying vec3 vLocal;
 float hash3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -268,9 +269,9 @@ export class Character {
     }
     if (L.beard) {
       // beard: the lower front of a shell just outside the jaw
-      const b = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8, -Math.PI * 0.45, Math.PI * 0.9, Math.PI * 0.55, Math.PI * 0.4), hairMat);
-      b.scale.set(hx * 1.04, hy * 1.02, hz * 1.06);
-      attach(head, b, at(0, -0.05, 0.02));
+      const b = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8, -Math.PI * 0.42, Math.PI * 0.84, Math.PI * 0.66, Math.PI * 0.3), hairMat);
+      b.scale.set(hx * 1.02, hy * 0.95, hz * 1.04);
+      attach(head, b, at(0, -0.12, 0.03));
     }
     // eyes and brows so faces read at a distance
     const eyeM = mat('#1a1410', 0.3), browM = hairMat;

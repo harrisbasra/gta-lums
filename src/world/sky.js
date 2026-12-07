@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 
 const LAT = (31.47 * Math.PI) / 180;
+const MOON = new THREE.Vector3(0.35, 0.75, 0.45).normalize();
 
 /** Sun direction for a local solar hour (0-24) and day of year. Returns a unit vector (x east, y up, z south). */
 export function sunDirection(hour, day = 340) {
@@ -60,14 +61,19 @@ export class Atmosphere {
     const elev = Math.max(d.y, -0.2);
     const day = THREE.MathUtils.smoothstep(elev, -0.08, 0.15);
     const golden = 1 - THREE.MathUtils.smoothstep(elev, 0.02, 0.45);
-    this.sun.intensity = 3.4 * day;
-    this.sun.color.setHSL(0.09 - golden * 0.04, 0.5 + golden * 0.4, 0.92 - golden * 0.2);
-    this.hemi.intensity = 0.25 + 0.95 * day;
-    this.hemi.color.setHSL(0.58, 0.35, 0.55 + 0.25 * day);
+    // by night the same light becomes moonlight: cool, dim, from high in the south-east,
+    // with a brighter ambient floor (city glow over Lahore) so streets stay readable, as in GTA
+    const night = 1 - day;
+    this.moon = night > 0.5;
+    this.sun.intensity = this.moon ? 0.55 * night : 3.4 * day;
+    if (this.moon) this.sun.color.set(0x9db4ff);
+    else this.sun.color.setHSL(0.09 - golden * 0.04, 0.5 + golden * 0.4, 0.92 - golden * 0.2);
+    this.hemi.intensity = 0.6 + 0.6 * day;
+    this.hemi.color.setHSL(0.6 - 0.02 * day, 0.35 + 0.1 * night, 0.5 + 0.3 * day);
     const fogDay = new THREE.Color(0xc9c8c2), fogGold = new THREE.Color(0xd9b48c), fogNight = new THREE.Color(0x1a1e28);
     const fog = fogDay.clone().lerp(fogGold, golden * day).lerp(fogNight, 1 - day);
     this.scene.fog.color.copy(fog);
-    this.renderer.toneMappingExposure = 0.55 + 0.45 * day;
+    this.renderer.toneMappingExposure = 0.8 + 0.2 * day;
     this.night = 1 - day;
     this.update(this.focus);
   }
@@ -76,7 +82,7 @@ export class Atmosphere {
   update(focus, camera) {
     this.focus.copy(focus);
     if (camera) this.sky.position.copy(camera.position);
-    const d = this.dir.y > 0.05 ? this.dir : new THREE.Vector3(0.3, 0.05, 0.2).normalize();
+    const d = this.moon ? MOON : this.dir.y > 0.05 ? this.dir : new THREE.Vector3(0.3, 0.05, 0.2).normalize();
     // snap to shadow texels to stop shimmering
     const texel = (this.sun.shadow.camera.right * 2) / this.sun.shadow.mapSize.x;
     const fx = Math.round(focus.x / texel) * texel, fz = Math.round(focus.z / texel) * texel;
