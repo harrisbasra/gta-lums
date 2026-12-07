@@ -3,7 +3,7 @@
 // ground, and shoves loose props out of the way. Speeds are measured human gaits.
 import * as THREE from 'three';
 import { Character } from './character.js';
-import { G, groups, ALL } from '../core/physics.js';
+import { G, groups } from '../core/physics.js';
 
 // m/s: walk 1.4-1.7, jog ~4, sprint 7 (a fit student, not Usain Bolt)
 const WALK = 1.6, JOG = 4.1, SPRINT = 7.0, GRAVITY = 19.6, JUMP = 5.0;

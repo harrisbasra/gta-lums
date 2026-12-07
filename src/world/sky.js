@@ -16,11 +16,13 @@ export function sunDirection(hour, day = 340) {
 }
 
 export class Atmosphere {
-  constructor(scene, renderer) {
+  constructor(scene, renderer, quality = { shadowMap: 2048, fog: 0.0062, draw: 330, shadow: 90 }) {
+    this.quality = quality;
     this.scene = scene;
     this.renderer = renderer;
     this.sky = new Sky();
-    this.sky.scale.setScalar(20000);
+    // the dome follows the camera and stays inside the far plane (the shader only uses direction)
+    this.sky.scale.setScalar(quality.draw);
     scene.add(this.sky);
     const u = this.sky.material.uniforms;
     u.turbidity.value = 9; // Lahore haze
@@ -29,20 +31,22 @@ export class Atmosphere {
     u.mieDirectionalG.value = 0.85;
 
     this.sun = new THREE.DirectionalLight(0xfff1dc, 3.2);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(4096, 4096);
+    this.sun.castShadow = quality.shadowMap > 0;
+    this.sun.shadow.mapSize.set(quality.shadowMap || 1024, quality.shadowMap || 1024);
     const s = this.sun.shadow.camera;
-    s.left = s.bottom = -110;
-    s.right = s.top = 110;
+    const half = Math.max(40, quality.shadow * 0.7);
+    s.left = s.bottom = -half;
+    s.right = s.top = half;
     s.near = 10;
     s.far = 700;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.6;
     scene.add(this.sun, this.sun.target);
 
-    this.hemi = new THREE.HemisphereLight(0xbfd4e6, 0x6b5a45, 1.1);
+    this.hemi = new THREE.HemisphereLight(0xbfd4e6, 0x7d766b, 1.1);
     scene.add(this.hemi);
-    scene.fog = new THREE.FogExp2(0xc9c3b4, 0.0016);
+    // thick enough that the world has faded out by the draw distance (Lahore winter haze helps)
+    scene.fog = new THREE.FogExp2(0xc9c3b4, quality.fog);
     this.hour = 14; // early afternoon in December: low warm sun, long shadows
     this.focus = new THREE.Vector3();
     this.set(this.hour);
@@ -60,7 +64,7 @@ export class Atmosphere {
     this.sun.color.setHSL(0.09 - golden * 0.04, 0.5 + golden * 0.4, 0.92 - golden * 0.2);
     this.hemi.intensity = 0.25 + 0.95 * day;
     this.hemi.color.setHSL(0.58, 0.35, 0.55 + 0.25 * day);
-    const fogDay = new THREE.Color(0xcdc6b4), fogGold = new THREE.Color(0xd9b48c), fogNight = new THREE.Color(0x1a1e28);
+    const fogDay = new THREE.Color(0xc9c8c2), fogGold = new THREE.Color(0xd9b48c), fogNight = new THREE.Color(0x1a1e28);
     const fog = fogDay.clone().lerp(fogGold, golden * day).lerp(fogNight, 1 - day);
     this.scene.fog.color.copy(fog);
     this.renderer.toneMappingExposure = 0.55 + 0.45 * day;
@@ -69,11 +73,12 @@ export class Atmosphere {
   }
 
   /** Keep the shadow frustum centred on what the camera looks at. */
-  update(focus) {
+  update(focus, camera) {
     this.focus.copy(focus);
+    if (camera) this.sky.position.copy(camera.position);
     const d = this.dir.y > 0.05 ? this.dir : new THREE.Vector3(0.3, 0.05, 0.2).normalize();
     // snap to shadow texels to stop shimmering
-    const texel = 220 / 4096;
+    const texel = (this.sun.shadow.camera.right * 2) / this.sun.shadow.mapSize.x;
     const fx = Math.round(focus.x / texel) * texel, fz = Math.round(focus.z / texel) * texel;
     this.sun.target.position.set(fx, 0, fz);
     this.sun.position.set(fx + d.x * 350, d.y * 350, fz + d.z * 350);

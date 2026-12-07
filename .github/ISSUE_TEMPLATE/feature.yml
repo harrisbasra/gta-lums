@@ -1,0 +1,10 @@
+name: Idea
+description: A feature, mission, vehicle or anything that makes it more fun
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+    validations:
+      required: true

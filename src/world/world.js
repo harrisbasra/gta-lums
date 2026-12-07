@@ -8,8 +8,9 @@ import { buildProps } from './props.js';
 import { CollisionWorld } from '../core/collision.js';
 import { flatToRing, pointInRing, ringCentroid } from '../core/geom.js';
 import { solarTexture } from '../core/textures.js';
+import { chunkify, Streamer } from '../core/chunks.js';
 
-export async function loadWorld(scene, renderer, onProgress = () => {}) {
+export async function loadWorld(scene, renderer, onProgress = () => {}, quality = { draw: 330, shadow: 90 }) {
   const data = await (await fetch(`${import.meta.env.BASE_URL}data/campus.json`)).json();
   onProgress(0.2, 'Laying the lawns');
   await frame();
@@ -41,6 +42,14 @@ export async function loadWorld(scene, renderer, onProgress = () => {}) {
   world.props = buildProps(world, scene);
   world.buildingInfo = data.buildings;
   world.places = namedPlaces(data);
+  // cut everything static into 80 m cells so only the neighbourhood is drawn (PS2-GTA style)
+  onProgress(0.85, 'Streaming the neighbourhood');
+  await frame();
+  const statics = scene.children.filter((o) => o.isGroup && ['ground', 'buildings', 'trees', 'props', 'solar', 'landmarks', 'city'].includes(o.name));
+  const chunks = [];
+  for (const g of statics) chunks.push(...chunkify(g));
+  world.pickables = chunks.filter((c) => c.userData.ranges);
+  world.streamer = new Streamer(chunks, quality.draw, quality.shadow);
   return world;
 }
 
@@ -65,11 +74,12 @@ function solarArrays(data) {
   const legs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 1, 0.06), frameMat, panels.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.35, 0, 0));
   panels.forEach(([x, y, z], i) => {
-    im.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + 0.75, z), q, new THREE.Vector3(1, 1, 1)));
-    legs.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + 0.3, z - 0.6), new THREE.Quaternion(), new THREE.Vector3(1, 0.6, 1)));
+    im.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + 0.45, z), q, new THREE.Vector3(1, 1, 1)));
+    legs.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + 0.2, z - 0.6), new THREE.Quaternion(), new THREE.Vector3(1, 0.4, 1)));
   });
   im.castShadow = true;
   const grp = new THREE.Group();
+  grp.name = 'solar';
   grp.add(im, legs);
   return grp;
 }

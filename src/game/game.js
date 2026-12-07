@@ -4,19 +4,22 @@ import * as THREE from 'three';
 import { Physics } from '../core/physics.js';
 import { Input } from '../core/input.js';
 import { Player } from '../player/player.js';
-import { CAST } from '../player/character.js';
+import { CAST, preloadHumans } from '../player/character.js';
 import { FollowCamera } from '../player/camera.js';
 import { flatToRing } from '../core/geom.js';
 import { buildingAt } from '../world/buildings.js';
 
 export class Game {
-  constructor({ renderer, scene, camera, atmosphere, world, settings }) {
-    Object.assign(this, { renderer, scene, camera, atmosphere, world, settings });
+  constructor({ renderer, scene, camera, atmosphere, world, settings, quality }) {
+    Object.assign(this, { renderer, scene, camera, atmosphere, world, settings, quality });
+    this.pixelCap = renderer.getPixelRatio();
+    this.frameMs = 16;
+    this.lastScale = 0;
     this.clock = new THREE.Clock();
     this.systems = [];
     this.timeScale = 1;
     this.state = 'title'; // title | play | paused | wheel | switching | dead
-    this.hud = document.getElementById('hud');
+    this.hudEl = document.getElementById('hud');
     this.stats = { distanceFoot: 0, distanceDriven: 0, shots: 0, hits: 0, kills: 0, carsStolen: 0, crashes: 0, explosions: 0, deaths: 0, busted: 0, playTime: 0, maxStars: 0, jumps: 0 };
     this.cash = 2500;
   }
@@ -24,6 +27,7 @@ export class Game {
   async init() {
     this.physics = await Physics.create();
     this.physics.buildStatic(this.world);
+    await preloadHumans();
     this.input = new Input(this.renderer.domElement);
     this.cam = new FollowCamera(this.camera, this.world.collision);
     this.cam.sens = 0.0022 * this.settings.sensitivity;
@@ -41,7 +45,8 @@ export class Game {
 
     // optional systems: loaded if present so the game still runs while they are being built
     const modules = import.meta.glob('./*.js');
-    for (const mod of ['audio', 'effects', 'vehicles', 'weapons', 'peds', 'wanted', 'hud', 'menu', 'wheel', 'switcher', 'missions']) {
+    const core = new URLSearchParams(location.search).has('core'); // ?core: world and player only
+    for (const mod of core ? [] : ['audio', 'effects', 'vehicles', 'weapons', 'peds', 'wanted', 'hud', 'menu', 'wheel', 'switcher', 'missions']) {
       const load = modules[`./${mod}.js`];
       if (!load) continue;
       const m = await load();
@@ -103,9 +108,10 @@ export class Game {
     if (this.state === 'title') {
       // slow orbit over campus behind the title
       this.titleCam += dt * 0.04;
-      this.camera.position.set(Math.cos(this.titleCam) * 420, 160, Math.sin(this.titleCam) * 420);
-      this.camera.lookAt(0, 0, 0);
-      this.atmosphere.update(new THREE.Vector3(0, 0, 0));
+      this.camera.position.set(Math.cos(this.titleCam) * 150 - 40, 60, Math.sin(this.titleCam) * 150);
+      this.camera.lookAt(-40, 5, 0);
+      this.atmosphere.update(new THREE.Vector3(0, 0, 0), this.camera);
+      this.world.streamer.update(this.camera.position);
       this.renderer.render(this.scene, this.camera);
       input.endFrame();
       return;
@@ -141,10 +147,24 @@ export class Game {
       }
       this.stats.playTime += dt;
     }
-    this.atmosphere.update(this.player.pos);
+    this.atmosphere.update(this.player.pos, this.camera);
+    this.world.streamer.update(this.camera.position);
     this.renderer.render(this.scene, this.camera);
     for (const s of this.systems) s.afterRender?.(dt, this);
+    this.adaptResolution(dt);
     input.endFrame();
+  }
+
+  /** Drop the render resolution when frames run long, and bring it back when there is headroom. */
+  adaptResolution(dt) {
+    this.frameMs = this.frameMs * 0.95 + dt * 1000 * 0.05;
+    const now = performance.now();
+    if (now - this.lastScale < 1500) return;
+    const pr = this.renderer.getPixelRatio();
+    if (this.frameMs > 21 && pr > 0.6) this.renderer.setPixelRatio(Math.max(0.6, pr - 0.1));
+    else if (this.frameMs < 14 && pr < this.pixelCap) this.renderer.setPixelRatio(Math.min(this.pixelCap, pr + 0.05));
+    else return;
+    this.lastScale = now;
   }
 
   toggleDebug() {
@@ -158,7 +178,7 @@ export class Game {
     const box = document.createElement('div');
     box.className = 'inspect';
     box.style.display = 'none';
-    this.hud.appendChild(box);
+    this.hudEl.appendChild(box);
     const ray = new THREE.Raycaster();
     this.renderer.domElement.addEventListener('click', () => {
       if (!this.debugOn && !this.debug) return;

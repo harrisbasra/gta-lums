@@ -1,0 +1,17 @@
+name: Building or map fix
+description: A building, path or place does not match the real campus
+labels: [map, good first issue]
+body:
+  - type: input
+    id: id
+    attributes:
+      label: Building id (press ` in game and click it) or name
+    validations:
+      required: true
+  - type: textarea
+    id: fix
+    attributes:
+      label: What is it really like?
+      description: Floors, height, colours, windows, roof... Say how you know (a photo you took, the LUMS website, counted floors).
+    validations:
+      required: true

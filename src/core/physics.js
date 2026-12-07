@@ -181,6 +181,7 @@ export class Physics {
       for (const l of P.lamps) W.createCollider(R.ColliderDesc.cylinder(2.3, 0.09).setTranslation(l.x, 2.3, l.z).setCollisionGroups(sg), fixed);
       for (const b of P.benches) W.createCollider(R.ColliderDesc.cuboid(0.9, 0.45, 0.25).setTranslation(b.x, 0.45, b.z).setRotation(yawQ(b.heading)).setCollisionGroups(sg), fixed);
       for (const b of P.bins) W.createCollider(R.ColliderDesc.cylinder(0.4, 0.24).setTranslation(b.x, 0.4, b.z).setCollisionGroups(sg), fixed);
+      for (const b of P.bollards || []) W.createCollider(R.ColliderDesc.cylinder(0.45, 0.11).setTranslation(b.x, 0.45, b.z).setCollisionGroups(sg), fixed);
       for (const t of P.tables) W.createCollider(R.ColliderDesc.cuboid(0.9, 0.4, 0.8).setTranslation(t.x, 0.4, t.z).setRotation(yawQ(t.heading)).setCollisionGroups(sg), fixed);
     }
     for (const c of world.columns || []) W.createCollider(R.ColliderDesc.cylinder(c.h / 2, 0.14).setTranslation(c.x, c.h / 2, c.z).setCollisionGroups(sg), fixed);

@@ -226,7 +226,7 @@ for (const e of osm) {
 }
 areas.sort((a, b) => PRIORITY[a.kind] - PRIORITY[b.kind]);
 
-const ROAD_W = { primary: 14, secondary: 11, secondary_link: 7, tertiary: 9, tertiary_link: 6, unclassified: 7, residential: 7, living_street: 5, service: 5, track: 3.5, pedestrian: 5, footway: 3, path: 2, cycleway: 2.5, steps: 3 };
+const ROAD_W = { primary: 14, secondary: 11, secondary_link: 7, tertiary: 9, tertiary_link: 6, unclassified: 7, residential: 7, living_street: 5, service: 6.5, track: 3.5, pedestrian: 5, footway: 4.5, path: 3, cycleway: 2.5, steps: 3 };
 const roads = [];
 for (const e of osm) {
   const t = e.tags || {};
@@ -333,7 +333,8 @@ const out = {
   furniture,
   trees,
 };
-writeFileSync('public/data/campus.json', JSON.stringify(out));
+const outArg = process.argv.indexOf('--out');
+writeFileSync(outArg > 0 ? process.argv[outArg + 1] : 'public/data/campus.json', JSON.stringify(out));
 const nc = buildings.filter((b) => b.campus).length;
 console.log(`campus.json: ${nc} campus buildings, ${buildings.length - nc} around it, ${areas.length} areas, ${roads.length} roads/paths, ${trees.length / 3} trees, ${solar.length} solar arrays, ${gates.length} gates, ${pois.length} POIs`);
 if (issues.length && process.argv.includes('--verbose')) console.log(issues.join('\n'));
