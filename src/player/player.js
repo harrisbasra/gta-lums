@@ -67,7 +67,8 @@ export class Player {
     const wantWalk = input && input.is('walk');
     const target = mag * (aiming ? WALK * 1.25 : wantWalk ? WALK : wantSprint ? SPRINT : JOG);
     this.stamina = THREE.MathUtils.clamp(this.stamina + (wantSprint ? -0.085 : 0.15) * dt, 0, 1);
-    const dirYaw = camYaw + Math.atan2(m.x, m.y);
+    // headings grow anticlockwise (towards the left), so a right-hand input subtracts
+    const dirYaw = camYaw - Math.atan2(m.x, m.y);
     const want = new THREE.Vector3(-Math.sin(dirYaw), 0, -Math.cos(dirYaw)).multiplyScalar(target);
     // people accelerate hard on foot (about 1 g) and steer less in the air
     const accel = this.grounded ? 10 : 1.5;

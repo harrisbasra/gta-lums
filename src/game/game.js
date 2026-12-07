@@ -148,11 +148,37 @@ export class Game {
       this.stats.playTime += dt;
     }
     this.atmosphere.update(this.player.pos, this.camera);
+    this.wideView(this.state === 'switching');
     this.world.streamer.update(this.camera.position);
+    this.cullVehicles();
     this.renderer.render(this.scene, this.camera);
     for (const s of this.systems) s.afterRender?.(dt, this);
     this.adaptResolution(dt);
     input.endFrame();
+  }
+
+  /** The character-switch sky cam needs to see the whole campus: thin the fog and push the far plane out. */
+  wideView(on) {
+    if (on === !!this.wide) return;
+    this.wide = on;
+    const Q = this.quality || { draw: 330, fog: 0.0062 };
+    this.scene.fog.density = on ? Q.fog * 0.3 : Q.fog;
+    this.camera.far = on ? 1400 : Q.draw + 60;
+    this.camera.updateProjectionMatrix();
+    this.world.streamer.draw = on ? 1000 : Q.draw;
+    this.atmosphere.sky.scale.setScalar(on ? 1300 : Q.draw);
+    if (on) for (const c of this.world.streamer.chunks) c.visible = true;
+  }
+
+  /** Vehicles are 10-25 meshes each: draw only the ones near the camera (and always your own). */
+  cullVehicles() {
+    const list = this.vehicles?.list;
+    if (!list || (this.cullTick = (this.cullTick || 0) + 1) % 6) return;
+    const max = (this.quality?.draw || 330) * 0.45, c = this.camera.position;
+    for (const v of list) {
+      const p = v.obj.position;
+      v.obj.visible = v === this.player.vehicle || Math.hypot(p.x - c.x, p.z - c.z) < max;
+    }
   }
 
   /** Drop the render resolution when frames run long, and bring it back when there is headroom. */

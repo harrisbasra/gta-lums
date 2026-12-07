@@ -294,7 +294,7 @@ export default class Wanted {
         if (steerable && d > 18 && tr.t < 30) {
           // simple pursuit: steer at the player, slow for corners
           const err = angDiff(v.heading || 0, headingOf(pp.x - vp.x, pp.z - vp.z));
-          const ctl = { throttle: Math.abs(err) > 1.2 ? 0.35 : 0.8, brake: 0, steer: Math.max(-1, Math.min(1, err * 1.5)), handbrake: false };
+          const ctl = { throttle: Math.abs(err) > 1.2 ? 0.35 : 0.8, brake: 0, steer: Math.max(-1, Math.min(1, -err * 1.5)), handbrake: false };
           if (v.setInput) v.setInput(ctl);
           else Object.assign(v.input || v.controls, ctl);
           if (tr.t % 8 < dt) sfx(game, 'siren', vp, 1);
