@@ -38,7 +38,9 @@ Built from real map data, with a real sun, real physics and three made-up studen
   - a minimap with GPS, and a pause menu with a full campus map and waypoints;
   - a synthesised car radio.
 - **Real sun.** Shadows follow the actual sun position over Lahore (31.47° N) at any hour, through the winter haze. Nights get moonlight.
-- **Sign in to save.** Progress (characters, weapons, cash, stats, missions) saves in your browser, and syncs to the cloud when you sign in.
+- **Real people.** Every student, guard and driver is a rigged, animated person with a face, hair and clothes: shalwar kameez, kurtas, hijabs, jeans and tees. About 40 people are around you at once, and they ragdoll when hit.
+- **Sign in with Google to play.** Your progress (all three characters, weapons, cash, stats, missions) syncs to the cloud, and the third student takes your name.
+- **Cheat codes.** 32 of them, from `ROCKET` and `BAZOOKA` to `DEANSAYSOK`: [docs/CHEATS.md](docs/CHEATS.md).
 - **Runs on a laptop.** Like the PS2 GTAs it only draws what's near you, with low/medium/high presets and resolution that adapts to your frame rate.
 
 ## Screenshots
@@ -75,7 +77,7 @@ npm run check      # what CI runs
 npm run build      # static site in dist/
 ```
 
-Node 20+. Cloud saves use Firebase. See [docs/FIREBASE.md](docs/FIREBASE.md) to point a fork at your own project.
+Node 20+. Add `?offline` to the URL to skip Google sign-in while developing. Cloud saves use Firebase. See [docs/FIREBASE.md](docs/FIREBASE.md) to point a fork at your own project.
 
 ## How the map is made
 
@@ -96,5 +98,5 @@ More: [CONTRIBUTING.md](CONTRIBUTING.md), [docs/ARCHITECTURE.md](docs/ARCHITECTU
 - Code: [MIT](LICENSE).
 - Map data: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/). Everything under `data/` and `public/data/` is a derived database under the ODbL.
 - Tree positions and corrected outlines traced from Esri World Imagery. The imagery itself is not included.
-- People are the CC0 [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) mannequin by Quaternius, dressed in code. Every other texture, model and sound is generated in code. The poster and screenshots are rendered from the game.
+- People are built from Quaternius's CC0 [Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html) and [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) 1 and 2 (rebuild scripts in `scripts/models/`). The menu font is Oswald (SIL OFL). Every other texture, model and sound is generated in code. Screenshots are rendered from the game.
 - Built with [three.js](https://threejs.org) (MIT), [Rapier](https://rapier.rs) (Apache 2.0), [Vite](https://vite.dev) (MIT) and [Firebase](https://firebase.google.com).

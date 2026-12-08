@@ -2,6 +2,11 @@
 
 ## 0.1.0 (unreleased)
 
+- Real people (CC0 Quaternius bodies) in Pakistani outfits; the cast is Harris, Zuri and you (unlocked by Google sign-in).
+- Google sign-in required; redesigned GTA V-style main and pause menus.
+- Brighter, warmer look; driving assists, retuned handling and a new chase camera; 32 cheat codes.
+- Spawn at the main gate; solar panels on roofs; no trees on roads; fixed shots hitting the shooter.
+
 - GTA-style startup: legal splash, illustrated loading screens with tips, main menu over a campus flyover, a New Game intro with a character name card.
 - Saves: three slots plus autosave, and cloud sync when you sign in (Google or email).
 - Cover art and screenshots rendered from the game. Moonlit nights. SBASSE footprint traced from imagery.

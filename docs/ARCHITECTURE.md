@@ -73,8 +73,10 @@ Systems talk through `game.<other>?.method()` and must cope with the other syste
 
 ## Startup, saves and sign-in
 
-- `src/ui/startup.js` owns everything before play: the legal splash, the loading screen (artwork in `public/art/`, tips, progress), the main menu over a scripted aerial flyover (Story Mode, Online, Settings, Credits) and the New Game intro. While it runs, `game.state` is `'title'` (menus) or `'cutscene'` (intro), and `game.cinematic`, when set, drives the camera instead of the follow camera. It ends in `startup.enterPlay()` with `game.state = 'play'`.
+- `src/ui/startup.js` owns everything before play: the legal splash, the loading screen (artwork in `public/art/`, tips, progress), the required Google sign-in screen (skipped with `?offline`), the main menu over the illustrated artwork (Story Mode, Profile, Settings, Credits) and the New Game intro. While it runs, `game.state` is `'title'` (menus) or `'cutscene'` (intro), and `game.cinematic`, when set, drives the camera instead of the follow camera. It ends in `startup.enterPlay()` with `game.state = 'play'`.
 - `src/game/save.js` (`game.save`): manual slots `slot1`-`slot3`, `auto` (every 3 minutes of play and after a mission passes), `save(slot)`, `load(slot)`, `list()`. Stored in localStorage (`gta-lums-saves-v1`). A save holds each character's position, health and armour, weapons, cash, stats, missions passed, the hour and settings.
+- Signing in unlocks the third character (`CAST` entry with id `player`) under the player's first name (`setPlayerIdentity()` in `save.js`); signing out locks and hides it again.
+- `src/game/cheats.js`: typed cheat codes and an F1 console ([CHEATS.md](CHEATS.md)).
 - `src/core/cloud.js` syncs saves to Firebase (`players/{uid}/slots/{slotId}`) when you sign in, merging local and cloud copies (newest wins, the other is kept as `<slot>-backup`). The Firebase SDK is only loaded when `src/core/firebase-config.js` has a config. Rules are in `firestore.rules`; setup in [FIREBASE.md](FIREBASE.md).
 
 ## Accuracy rules
