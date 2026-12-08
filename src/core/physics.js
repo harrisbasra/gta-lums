@@ -75,7 +75,10 @@ export class Physics {
   /** Cast a ray; returns { point, normal, toi, collider, owner } or null. */
   ray(origin, dir, maxDist, { exclude = null, filter = null, solid = true } = {}) {
     const r = new RAPIER.Ray(origin, dir);
-    const hit = this.world.castRayAndGetNormal(r, maxDist, solid, undefined, filter ?? undefined, undefined, exclude ?? undefined);
+    // argument order: ray, maxToi, solid, filterFlags, filterGroups, excludeCollider, excludeRigidBody.
+    // `exclude` is a collider (the shooter's own capsule), so it goes in the collider slot; passing it
+    // as the rigid body silently excluded nothing and every shot hit the shooter first.
+    const hit = this.world.castRayAndGetNormal(r, maxDist, solid, undefined, filter ?? undefined, exclude ?? undefined, undefined);
     if (!hit) return null;
     const toi = hit.timeOfImpact ?? hit.toi;
     return {
