@@ -14,7 +14,7 @@ Built from real map data, with a real sun, real physics and three made-up studen
 [![Map data: ODbL](https://img.shields.io/badge/map_data-ODbL-7ebc6f.svg)](https://www.openstreetmap.org/copyright)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-f0c25a.svg)](CONTRIBUTING.md)
 
-<img src="docs/poster.jpg" alt="GTA LUMS cover art: a grid of illustrated panels around the logo, showing Hamza with a pistol outside SSE, Zara with an RPG, Bilal bhai on his bike, a car chase, the Library, the Khoka and the campus from the air" width="720">
+<img src="docs/poster.jpg" alt="GTA LUMS cover art: a grid of illustrated panels around the logo, showing a student with a pistol outside SSE, another with an RPG, a rider on his bike, a car chase, the Library, the Khoka and the campus from the air" width="720">
 
 <sub>Fan-made. Not affiliated with LUMS or Rockstar Games.</sub>
 
@@ -25,7 +25,7 @@ Built from real map data, with a real sun, real physics and three made-up studen
 ## Features
 
 - **The real campus.** Every building, lawn, pitch, car park, walkway and road comes from [OpenStreetMap](https://www.openstreetmap.org). Where OSM is wrong (SBASSE was a sliver on the road), outlines are traced from aerial imagery. About 1,500 trees are traced from satellite images. Facades follow the campus photos: the Academic Block porticos, the Library's round windows, SSE's stone grid, the masjid's dome and minarets, the octagonal Sports Complex.
-- **Three playable characters** and a GTA-V-style sky-cam switch between them: Hamza (SSE, final year), Zara (SDSB) and Bilal bhai (campus legend).
+- **Three playable characters** and a GTA-V-style sky-cam switch between them: Harris (SSE, final year), Zuri (SDSB) and you, the new student (unlocks when you sign in with Google).
 - **Physics you can feel.** Rapier rigid bodies at 120 Hz.
   - **Cars:** raycast suspension, a Pacejka tyre model, torque curves and gearboxes from published specs of cars you'll see in Lahore. A Mehran-alike, Corolla, Civic, Hilux, CD 70 and rickshaw do 0–100 km/h and top speed close to the real figures.
   - **Bikes** lean into corners.
@@ -47,7 +47,7 @@ Built from real map data, with a real sun, real physics and three made-up studen
 
 | | |
 |:---:|:---:|
-| <img src="docs/screenshots/foot.jpg" alt="Hamza walking past the Academic Block with the minimap and HUD"> | <img src="docs/screenshots/drive.jpg" alt="Driving a Corolla down the campus loop road with the speedometer"> |
+| <img src="docs/screenshots/foot.jpg" alt="Harris walking past the Academic Block with the minimap and HUD"> | <img src="docs/screenshots/drive.jpg" alt="Driving a Corolla down the campus loop road with the speedometer"> |
 | <img src="docs/screenshots/map.jpg" alt="The pause menu map of campus with a waypoint set"> | <img src="docs/screenshots/wheel.jpg" alt="The weapon wheel open, with the game slowed down behind it"> |
 | <img src="docs/screenshots/library.jpg" alt="The Library, with its stacked round windows and ivy"> | <img src="docs/screenshots/aerial.jpg" alt="The campus from the air in the afternoon haze"> |
 
@@ -64,6 +64,7 @@ Built from real map data, with a real sun, real physics and three made-up studen
 | Map, pause | M, Esc | Back, Start |
 | Time of day | T | |
 | Building inspector | ` (backtick), or add `?debug` to the URL | |
+| Cheat codes | Type a code while playing, or F1 for the cheat console ([list](docs/CHEATS.md)) | |
 
 ## Run it locally
 

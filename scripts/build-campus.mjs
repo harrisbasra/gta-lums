@@ -185,16 +185,57 @@ for (const [key, o] of Object.entries(OVR)) {
 const unknownOverrides = Object.keys(OVR).filter((k) => !k.startsWith('x') && !buildings.some((b) => b.id === k));
 if (unknownOverrides.length) issues.push(`data/buildings.json entries not found in OSM: ${unknownOverrides.join(', ')}`);
 
-// solar arrays: on the roof of the building they sit on, otherwise ground-mounted
+// solar arrays: OSM's solar polygons on campus are traced a few metres off the building outlines
+// (compare reference/satellite: the panels sit on the roofs, the polygons straddle the edge), so
+// the host is the campus building the array overlaps most, else the nearest within 8 m whose roof
+// is big enough. The array is then slid (up to 10 m) to sit inside that roof clear of the parapet;
+// world.js also clips the panels to the roof. With no host it is dropped: LUMS has no ground-mounted
+// arrays (checked against the satellite mosaics).
+const ringPts = (f) => { const p = []; for (let i = 0; i < f.length; i += 2) p.push([f[i], f[i + 1]]); return p; };
 const solar = [];
-for (const s of solarWays) {
-  const [cx, cz] = centroid(s.ring);
-  if (!inCampus(cx, cz)) continue;
-  const host = buildings.find((b) => {
-    const p = []; for (let i = 0; i < b.outer.length; i += 2) p.push([b.outer[i], b.outer[i + 1]]);
-    return inPoly(cx, cz, p);
-  });
-  solar.push({ y: host ? host.h : 2.2, host: host ? host.id : null, pts: flat(simplifyRing(s.ring, 0.2)) });
+const solarDropped = [];
+{
+  const hosts = buildings.filter((b) => b.campus && b.style !== 'canopy' && b.roof !== 'pyramid')
+    .map((b) => ({ b, outer: ringPts(b.outer), holes: b.holes.map(ringPts) }));
+  const onRoof = (x, z, H, margin) => inPoly(x, z, H.outer) && !H.holes.some((h) => inPoly(x, z, h))
+    && distToPoly(x, z, H.outer) >= margin && H.holes.every((h) => distToPoly(x, z, h) >= margin);
+  for (const s of solarWays) {
+    const [cx, cz] = centroid(s.ring);
+    if (!inCampus(cx, cz)) continue;
+    // sample the array every metre
+    const xs = s.ring.map((p) => p[0]), zs = s.ring.map((p) => p[1]);
+    const samples = [];
+    for (let x = Math.min(...xs) + 0.5; x < Math.max(...xs); x += 1)
+      for (let z = Math.min(...zs) + 0.5; z < Math.max(...zs); z += 1) if (inPoly(x, z, s.ring)) samples.push([x, z]);
+    if (!samples.length) continue;
+    let host = null, best = 0;
+    for (const H of hosts) {
+      const f = samples.filter(([x, z]) => onRoof(x, z, H, 0)).length / samples.length;
+      if (f > best) { best = f; host = H; }
+    }
+    if (!host) {
+      let nd = 8;
+      for (const H of hosts) {
+        if (area(H.outer) < area(s.ring) * 0.5) continue; // a big array cannot belong to a hut
+        const d = Math.min(...s.ring.map(([x, z]) => distToPoly(x, z, H.outer)));
+        if (d < nd) { nd = d; host = H; }
+      }
+    }
+    if (!host) { solarDropped.push(`w${s.id} at ${Math.round(cx)},${Math.round(cz)} (${Math.round(area(s.ring))} m²)`); continue; }
+    // slide the array to the offset that puts most of it on the roof, 1 m inside the parapet
+    const fit = (dx, dz) => samples.reduce((n, [x, z]) => n + onRoof(x + dx, z + dz, host, 1), 0);
+    let bx = 0, bz = 0, bn = fit(0, 0);
+    if (bn < samples.length) {
+      for (let dx = -10; dx <= 10; dx += 0.5)
+        for (let dz = -10; dz <= 10; dz += 0.5) {
+          const n = fit(dx, dz);
+          if (n > bn || (n === bn && Math.hypot(dx, dz) < Math.hypot(bx, bz))) { bn = n; bx = dx; bz = dz; }
+        }
+    }
+    if (bn < 4) { solarDropped.push(`w${s.id} at ${Math.round(cx)},${Math.round(cz)}: no room on ${host.b.id}`); continue; }
+    const moved = s.ring.map(([x, z]) => [x + bx, z + bz]);
+    solar.push({ y: host.b.h, host: host.b.id, pts: flat(simplifyRing(moved, 0.2)) });
+  }
 }
 
 // ---------- ground: areas, roads, paths ----------
@@ -260,6 +301,7 @@ for (const e of osm) {
 }
 
 // ---------- gates: where a road crosses the campus outline, or an OSM gate node near it ----------
+const PATH_ROADS = ['footway', 'path', 'cycleway', 'steps', 'pedestrian'];
 const gates = [];
 for (const e of osm) {
   const t = e.tags || {};
@@ -281,6 +323,35 @@ for (const r of roads) {
     }
     if (!gates.some((g) => Math.hypot(g.x - lo[0], g.z - lo[1]) < 10)) gates.push({ x: r1(lo[0]), z: r1(lo[1]), w: Math.max(4, r.w + 1), name: r.name });
   }
+}
+
+// The main gate is the north gate on the road in from DHA Phase 5, beside the OSM node named
+// "LUMS Entrance Gate" (node 4387295089). It goes first, with `main: true` and `in`: the unit
+// direction of its road heading into campus (the player starts and respawns just inside it).
+{
+  const sign = osm.find((e) => e.type === 'node' && (e.tags || {}).name === 'LUMS Entrance Gate');
+  const [sx, sz] = sign ? project(sign.lat, sign.lon) : [-36, -281];
+  const g = gates.reduce((a, b) => (Math.hypot(b.x - sx, b.z - sz) < Math.hypot(a.x - sx, a.z - sz) ? b : a), gates[0]);
+  if (g && Math.hypot(g.x - sx, g.z - sz) < 80) {
+    let dir = null, nd = 15;
+    for (const r of roads) {
+      if (PATH_ROADS.includes(r.kind)) continue;
+      for (let i = 2; i < r.pts.length; i += 2) {
+        const ax = r.pts[i - 2], az = r.pts[i - 1], bx = r.pts[i], bz = r.pts[i + 1];
+        const d = distToPoly(g.x, g.z, [[ax, az], [bx, bz]]);
+        if (d >= nd) continue;
+        const L = Math.hypot(bx - ax, bz - az) || 1;
+        nd = d;
+        dir = [(bx - ax) / L, (bz - az) / L];
+      }
+    }
+    if (dir && !inCampus(g.x + dir[0] * 10, g.z + dir[1] * 10)) dir = [-dir[0], -dir[1]];
+    g.name = 'Main Gate';
+    g.main = true;
+    if (dir) g.in = [Math.round(dir[0] * 1000) / 1000, Math.round(dir[1] * 1000) / 1000];
+    gates.splice(gates.indexOf(g), 1);
+    gates.unshift(g);
+  } else issues.push('main gate: no gate near the "LUMS Entrance Gate" node');
 }
 
 // ---------- points of interest for labels and the minimap ----------
@@ -314,15 +385,39 @@ for (const e of osm) {
 }
 
 // ---------- trees ----------
-const trees = [];
-const campusRings = buildings.filter((b) => b.campus && b.style !== 'canopy').map((b) => {
-  const p = []; for (let i = 0; i < b.outer.length; i += 2) p.push([b.outer[i], b.outer[i + 1]]);
-  return p;
+// The crowns in data/trees.json were traced from imagery, so a crown that overhangs a road puts its
+// centre (= the trunk here) on the asphalt. Keep the canopy over roads but no trunk on them: drop a
+// tree whose trunk is within half the road width + 1 m of a road centreline, half the width + 0.4 m
+// of a footway or path, inside a parking lot, pitch, track, pool or water, or within 1.5 m of a
+// building wall. Widths as drawn by src/world/ground.js (roadWidth: campus minimums).
+const MIN_W = { footway: 4.5, path: 3, pedestrian: 6, service: 6.5, living_street: 6 };
+const drawnW = (r) => (r.campus && MIN_W[r.kind] ? Math.max(r.w, MIN_W[r.kind]) : r.w);
+const treeBlockers = roads.map((r) => {
+  const path = PATH_ROADS.includes(r.kind);
+  return { pts: ringPts(r.pts), clear: drawnW(r) / 2 + (path ? 0.4 : 1.0), kind: path ? 'path' : 'road' };
 });
+const distToLine = (x, z, p) => {
+  let d = Infinity;
+  for (let i = 1; i < p.length; i++) {
+    const [ax, az] = p[i - 1], [bx, bz] = p[i];
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+    d = Math.min(d, Math.hypot(x - ax - t * dx, z - az - t * dz));
+  }
+  return d;
+};
+const noTreeAreas = areas.filter((a) => ['parking', 'pitch', 'track', 'pool', 'water'].includes(a.kind))
+  .map((a) => ({ outer: ringPts(a.outer), holes: a.holes.map(ringPts) }));
+const treeBuildings = buildings.filter((b) => b.campus).map((b) => ringPts(b.outer));
+const trees = [];
+const treeDrops = { road: 0, path: 0, area: 0, building: 0 };
 for (const [lat, lon, r] of treesLL) {
   const [x, z] = project(lat, lon);
   if (!inCampus(x, z)) continue;
-  if (campusRings.some((ring) => inPoly(x, z, ring))) continue; // corrected footprints can swallow a traced tree
+  if (treeBuildings.some((ring) => inPoly(x, z, ring) || distToPoly(x, z, ring) < 1.5)) { treeDrops.building++; continue; }
+  const blk = treeBlockers.find((b) => distToLine(x, z, b.pts) < b.clear);
+  if (blk) { treeDrops[blk.kind]++; continue; }
+  if (noTreeAreas.some((a) => inPoly(x, z, a.outer) && !a.holes.some((h) => inPoly(x, z, h)))) { treeDrops.area++; continue; }
   trees.push(r1(x), r1(z), r);
 }
 
@@ -345,5 +440,7 @@ const outArg = process.argv.indexOf('--out');
 writeFileSync(outArg > 0 ? process.argv[outArg + 1] : 'public/data/campus.json', JSON.stringify(out));
 const nc = buildings.filter((b) => b.campus).length;
 console.log(`campus.json: ${nc} campus buildings, ${buildings.length - nc} around it, ${areas.length} areas, ${roads.length} roads/paths, ${trees.length / 3} trees, ${solar.length} solar arrays, ${gates.length} gates, ${pois.length} POIs`);
+console.log(`trees dropped: ${treeDrops.road} on roads, ${treeDrops.path} on paths, ${treeDrops.area} in parking/pitches/water, ${treeDrops.building} in or against buildings`);
+if (solarDropped.length) console.log(`solar arrays dropped (no roof under them): ${solarDropped.join('; ')}`);
 if (issues.length && process.argv.includes('--verbose')) console.log(issues.join('\n'));
 else if (issues.length) console.log(`${issues.length} notes (run with --verbose to list buildings whose height is a guess)`);

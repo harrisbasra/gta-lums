@@ -174,15 +174,16 @@ export default class Vehicles {
     };
     const place = (name) => W.places.find((p) => p.name.toLowerCase().includes(name.toLowerCase()));
     const headTo = (dx, dz) => Math.atan2(-dx, -dz);
-    // main gate (guess: the widest gate with the most campus parking within 120 m)
+    // other gates ranked by width and campus parking within 120 m (a guess)
     const lots = data.areas.filter((a) => a.kind === 'parking' && a.campus);
     const centroid = (a) => { const r = flatToRing(a.outer); return r.reduce((s, p) => [s[0] + p[0] / r.length, s[1] + p[1] / r.length], [0, 0]); };
     const score = (g) => g.w * 100 + lots.filter((a) => { const c = centroid(a); return Math.hypot(c[0] - g.x, c[1] - g.z) < 120; }).length;
-    const gates = [...(data.gates || [])].sort((a, b) => score(b) - score(a));
+    // the main gate is marked in campus.json (gates[].main); the rest by the heuristic
+    const gates = [...(data.gates || [])].sort((a, b) => (b.main ? 1e9 : score(b)) - (a.main ? 1e9 : score(a)));
     const inward = (g, d) => {
-      // step from the gate towards the campus centre of mass
+      // step along the gate's road into campus (gates[].in), else towards the campus centre of mass
       const c = W.campusRing.reduce((s, p) => [s[0] + p[0], s[1] + p[1]], [0, 0]).map((s) => s / W.campusRing.length);
-      const dx = c[0] - g.x, dz = c[1] - g.z, L = Math.hypot(dx, dz) || 1;
+      const [dx, dz] = g.in || [c[0] - g.x, c[1] - g.z], L = Math.hypot(dx, dz) || 1;
       return { x: g.x + (dx / L) * d, z: g.z + (dz / L) * d, h: headTo(dx, dz) }; // facing into campus
     };
     // campus security pickup at the main gate
@@ -195,9 +196,9 @@ export default class Vehicles {
       const p = inward(g, 10), s = near(p.x + 4, p.z, 0, 1.6);
       if (s) put('rickshaw', s.x, s.z, p.h + (Math.random() - 0.5) * 0.4);
     }
-    // the cast's own rides: Zara's car near SDSB, Bilal's bike near M7
+    // the cast's own rides: Zuri's car near SDSB, the new student's bike near M7
     const sdsb = place('SDSB');
-    if (sdsb) { const s = near(sdsb.c[0], sdsb.c[1], 20, 2.6); if (s) put('civic', s.x, s.z, Math.random() * 6.28, { owner: 'zara', color: '#5e1622' }); }
+    if (sdsb) { const s = near(sdsb.c[0], sdsb.c[1], 20, 2.6); if (s) put('civic', s.x, s.z, Math.random() * 6.28, { owner: 'zuri', color: '#5e1622' }); }
     // bikes outside the boys' hostels, in short rows
     const hostels = W.places.filter((p) => /male hostel/i.test(p.name) && !/female/i.test(p.name));
     const perHostel = this.quality === 'high' ? 2 : 1;
@@ -209,7 +210,7 @@ export default class Vehicles {
       const h = headTo(hp.c[0] - s.x, hp.c[1] - s.z);
       for (let i = 0; i < perHostel && bikes-- > 0; i++) {
         const x = s.x + Math.cos(h) * i * 0.95, z = s.z - Math.sin(h) * i * 0.95;
-        const own = /7/.test(hp.name) && i === 0 ? { owner: 'bilal' } : {};
+        const own = /7/.test(hp.name) && i === 0 ? { owner: 'player' } : {};
         put(i === 0 && Math.random() < 0.3 ? 'ybr125' : 'cd70', x, z, h + 0.2, own);
       }
     }
@@ -344,6 +345,8 @@ export default class Vehicles {
     player.place(door.x, door.z, v.heading + (side > 0 ? Math.PI / 2 : -Math.PI / 2), 0);
     player.vehicle = v;
     player.setEnabled(false);
+    // a bike lying on its side: the rider picks it up (GTA does the same)
+    if (v.bike && Math.abs(v.lean) > 0.5) this.rightBike(v);
     v.driver = player;
     v.raw = null;
     v.ctl.x = 0; v.ctl.y = 0; v.ctl.handbrake = false;
@@ -406,6 +409,18 @@ export default class Vehicles {
       if (!blocked) return { x: _v.x, z: _v.z, h: v.heading + (lx > 0 ? -Math.PI / 2 : lx < 0 ? Math.PI / 2 : 0), y: Math.max(0, v.pos.y) };
     }
     return { x: v.pos.x, z: v.pos.z, h: v.heading, y: v.pos.y + d.height + 0.05 }; // climb out onto the roof
+  }
+
+  /** Stand a fallen bike back up where it lies, keeping its heading. */
+  rightBike(v) {
+    const t = v.body.translation();
+    _q.setFromAxisAngle(_v.set(0, 1, 0), v.heading);
+    v.body.setTranslation({ x: t.x, y: Math.max(t.y, 0) + 0.05, z: t.z }, true);
+    v.body.setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }, true);
+    v.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    v.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    v.lean = 0;
+    v.leanT = null;
   }
 
   ejectAI(v) {
@@ -527,6 +542,7 @@ export default class Vehicles {
       v.heading = Math.atan2(-_v.x, -_v.z);
       const sleeping = v.body.isSleeping();
       const distCam = v.pos.distanceTo(cam);
+      if (!sleeping && distCam < 120) this.extrapolate(v, game.physics.acc || 0);
       // visuals: wheels, steering, suspension, lights, door
       if (!sleeping || v.visualDirty || v.driver) this.updateVisual(v, dt, night);
       v.visualDirty = !sleeping;
@@ -551,6 +567,22 @@ export default class Vehicles {
     for (const veh of this.list) veh.lastPos.copy(veh.pos);
     this.updateLamp(v, night);
     this.trafficEngines();
+  }
+
+  /**
+   * Draw a moving vehicle where it is now, not where the last 120 Hz step left it: carry the body
+   * forward by the time left in the physics accumulator (at most a step). Without this a car the
+   * camera follows judders whenever the frame rate and the step rate beat.
+   */
+  extrapolate(v, acc) {
+    const a = Math.min(acc, 1 / 120);
+    if (a <= 0) return;
+    const b = v.body, lv = b.linvel(), av = b.angvel(), o = v.obj;
+    o.position.x += lv.x * a; o.position.y += lv.y * a; o.position.z += lv.z * a;
+    // q += 0.5 (0, w) q dt
+    const q = o.quaternion, h = 0.5 * a;
+    const x = q.x, y = q.y, z = q.z, w = q.w;
+    q.set(x + h * (av.x * w + av.y * z - av.z * y), y + h * (av.y * w + av.z * x - av.x * z), z + h * (av.z * w + av.x * y - av.y * x), w - h * (av.x * x + av.y * y + av.z * z)).normalize();
   }
 
   updateTransition(dt) {

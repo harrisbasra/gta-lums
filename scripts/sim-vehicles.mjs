@@ -2,13 +2,23 @@
 // (Rapier world at 120 Hz, src/vehicles/vehicle.js, the same tyre and drivetrain models) on a flat
 // asphalt slab: 0-100 km/h, top speed, 100-0 braking, steady-state lateral grip, peak power check.
 //   node scripts/sim-vehicles.mjs [specId ...]
+// Driving manoeuvres (slalom, junction, handbrake turn, kerbs, ...): add --handling (scripts/handling.mjs).
 import { Physics, G, groups } from '../src/core/physics.js';
 import { Vehicle } from '../src/vehicles/vehicle.js';
 import { SPECS } from '../src/vehicles/specs.js';
 import { buildModel } from '../src/vehicles/models.js';
 import { torqueCurve, RPM } from '../src/vehicles/drivetrain.js';
 
-const ids = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(SPECS);
+const argv = process.argv.slice(2);
+const onlyArg = argv.indexOf('--only');
+const only = onlyArg >= 0 ? argv.splice(onlyArg, 2)[1].split(',') : null;
+const handlingMode = argv.includes('--handling');
+const ids = argv.filter((a) => !a.startsWith('--')).length ? argv.filter((a) => !a.startsWith('--')) : Object.keys(SPECS);
+if (handlingMode) {
+  const { handling } = await import('./handling.mjs');
+  await handling(ids, { only });
+  process.exit(0);
+}
 const DT = 1 / 120;
 
 async function world() {

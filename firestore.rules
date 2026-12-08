@@ -8,10 +8,11 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == uid;
     }
 
-    // players/{uid} = { name, updatedAt }
+    // players/{uid} = { name, charName?, updatedAt }; charName is the third character's name
     function validProfile(d) {
-      return d.keys().hasOnly(['name', 'updatedAt'])
+      return d.keys().hasOnly(['name', 'charName', 'updatedAt'])
         && d.name is string && d.name.size() <= 80
+        && (!('charName' in d) || (d.charName is string && d.charName.size() <= 24))
         && d.updatedAt == request.time;
     }
 

@@ -234,7 +234,10 @@ export class Vehicle {
       const d = this.spec.dims;
       cd = R.ColliderDesc.cuboid(d.width / 2, (d.height - d.clearance) / 2, d.length / 2).setTranslation(0, (d.height + d.clearance) / 2, 0);
     }
-    cd.setDensity(0).setFriction(0.45).setRestitution(0.08)
+    // body panels slide along walls and other cars (painted steel on concrete ~0.3, less once it is
+    // scraping): the lower of the two frictions, so a glancing blow scrapes instead of hooking the
+    // nose into the wall; a little restitution so a hit is a thud, not a bounce
+    cd.setDensity(0).setFriction(0.22).setFrictionCombineRule(P.R.CoefficientCombineRule.Min).setRestitution(0.1)
       .setCollisionGroups(groups(G.VEHICLE, 0xffff & ~G.CHAR))
       .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS)
       .setContactForceEventThreshold(mp.m * 1.2 * 120); // ~1.2 m/s of delta-v in one step
@@ -256,10 +259,18 @@ export class Vehicle {
   get gearLabel() { return this.drive.gearLabel; }
   get load() { return this.throttle; }
 
-  /** Point the chase camera looks at: a little above the chassis centre. */
+  /**
+   * Point the chase camera looks at: a little above the chassis centre, carried forward by the time
+   * the physics accumulator holds (so the camera does not judder when frames and 120 Hz steps beat).
+   * out.veh is this vehicle, for the camera's size and velocity.
+   */
   cameraTarget(out = this._camT || (this._camT = new THREE.Vector3())) {
     const h = this.spec.dims.height;
-    return out.set(this.pos.x, this.pos.y + h * 0.55 - 0.9, this.pos.z);
+    const b = this.body, ahead = Math.min(this.physics.acc || 0, 1 / 60);
+    const t = b ? b.translation() : this.pos, lv = b ? b.linvel() : { x: 0, y: 0, z: 0 };
+    out.set(t.x + lv.x * ahead, t.y + lv.y * ahead + h * 0.55 - 0.9, t.z + lv.z * ahead);
+    out.veh = this;
+    return out;
   }
 
   wantsAwake() {
@@ -294,16 +305,42 @@ export class Vehicle {
     this.controls(dt);
 
     // ---------------------------------------------------------------- steering
-    const steerIn = clamp(this.ctl.x, -1, 1);
+    const human = !!this.driver?.def; // a player (keyboard: -1 / 0 / +1)
+    // body slip angle at the CG: + when the car is travelling to the right of where it points
+    const vLat = _lv.dot(right);
+    this.slip = av > 3 ? Math.atan2(vLat, av) : 0;
+    this.hbT = this.handbrake ? 0 : (this.hbT ?? 9) + dt; // time since the handbrake was let go
+    let steerIn = clamp(this.ctl.x, -1, 1);
+    if (human) {
+      // keys go through a speed-sensitive ramp, like a driver feeding in lock: full lock in ~0.2 s
+      // parking, ~0.5 s at 100 km/h; letting go self-centres faster than turning in
+      const cur = this.steerIn || 0;
+      const back = steerIn * cur <= 0 || Math.abs(steerIn) < Math.abs(cur);
+      const rate = (back ? 7 : 5.5 - 3.5 * smooth(av / 30)) * dt;
+      steerIn = this.steerIn = cur + clamp(steerIn - cur, -rate, rate);
+    } else this.steerIn = steerIn;
     let delta;
     if (this.bike) delta = this.bikeSteer(dt, steerIn, v);
     else {
-      // speed-sensitive limit: no more lock than the tyres can use (curvature for ~1.1 g plus the
-      // peak slip angle), so full keyboard steering does not just plough at speed
       const mu = this.wheels[0].surface.mu * this.tp.mu;
-      const lim = Math.min(this.lock, Math.atan((this.WB * 1.1 * mu * ACC_G) / Math.max(1, v * v)) + Math.atan(this.tp.tap));
-      const target = steerIn * lim;
-      const rate = this.spec.steer.rate * dt * (Math.abs(target) < Math.abs(this.steerAngle || 0) ? 1.6 : 1);
+      let target;
+      if (human) {
+        // speed-sensitive lock: full lock only asks for ~0.85 of the grip plus most of the peak slip
+        // angle, so holding a key at speed carves a fast, stable arc instead of scrubbing or spinning
+        const lim = Math.min(this.lock, Math.atan((this.WB * 0.85 * mu * ACC_G) / Math.max(1, v * v)) + 0.7 * Math.atan(this.tp.tap));
+        target = steerIn * lim;
+        // counter-steer assist: steer into a rear-end slide (a driver catching it), off on the handbrake
+        if (v > 3 && this.hbT > 0.6 && Math.abs(this.slip) > 0.03) {
+          const cs = 0.9 * (this.slip - Math.sign(this.slip) * 0.03);
+          target = clamp(target + cs, -this.lock, this.lock);
+        }
+      } else {
+        // AI / scripted: same limit the traffic driver was tuned with (curvature for ~1.1 g + peak slip)
+        const lim = Math.min(this.lock, Math.atan((this.WB * 1.1 * mu * ACC_G) / Math.max(1, v * v)) + Math.atan(this.tp.tap));
+        target = steerIn * lim;
+      }
+      // the rack's own speed (approx: ~2-3 steering-wheel turns per second at 14:1)
+      const rate = this.spec.steer.rate * (human ? 2.2 : 1) * dt * (Math.abs(target) < Math.abs(this.steerAngle || 0) ? 1.6 : 1);
       delta = (this.steerAngle || 0) + clamp(target - (this.steerAngle || 0), -rate, rate);
     }
     this.steerAngle = delta;
@@ -420,6 +457,7 @@ export class Vehicle {
       const k = 0.5 * RHO * this.CdA * Math.sqrt(v2) * dt;
       b.applyImpulse({ x: -_lv.x * k, y: -_lv.y * k, z: -_lv.z * k }, true);
     }
+    if (!this.bike && (this.driver || this.ai) && !this.dead) this.assists(dt, v, delta, up, fwd, right);
     if (this.bike) this.bikeBalance(dt, v, fwd, up);
     // bikes have no reverse gear: the rider paddles it back with his feet
     if (this.bike && this.paddle) {
@@ -428,6 +466,55 @@ export class Vehicle {
     }
     // put far, unattended vehicles to sleep so they cost nothing
     if (!this.driver && !this.ai && av < 0.25 && this.time > 3 && Math.abs(_av.y) < 0.2 && this.quietFor(dt)) b.sleep();
+  }
+
+  /**
+   * Driver aids for cars (bikes balance in bikeBalance):
+   *  - stability control: a yaw moment against yaw rate beyond what the steering asks for (capped
+   *    at the steady-state yaw rate ~0.9 mu g / v) and against body slip past ~6 degrees. ESC makes
+   *    the same moment by braking single wheels; it is applied directly here and capped at ~0.25 g
+   *    times the track, well inside what one braked wheel can give. Off with the handbrake held and
+   *    for 0.8 s after, so a handbrake turn can finish.
+   *  - on its roof or side and nearly still: A / D rock the body until it goes over (GTA-style; the
+   *    occupants throwing their weight about).
+   *  - in the air: a little pitch (W / S) and roll (A / D), ~1.5 rad/s^2.
+   */
+  assists(dt, v, delta, up, fwd, right) {
+    const b = this.body, m = this.mass, I = this.massProps.I, av = Math.abs(v);
+    const human = !!this.driver?.def;
+    const s = clamp(this.ctl.x, -1, 1);
+    if (up.y < 0.55) {
+      if (!human || !s || _lv.lengthSq() > 9) return;
+      // on the roof A / D pick the way; once on its side either key rolls it back onto its wheels
+      const dir = up.y > -0.45 ? Math.sign(right.y) || 1 : Math.sign(s);
+      const rate = _av.dot(fwd);
+      if (rate * dir > 2.5) return; // already rolling that way fast enough
+      const tau = dir * 1.4 * m * ACC_G * this.spec.dims.width * 0.5;
+      b.applyTorqueImpulse({ x: fwd.x * tau * dt, y: fwd.y * tau * dt, z: fwd.z * tau * dt }, true);
+      return;
+    }
+    if (this.airborne) {
+      if (!human) return;
+      const p = clamp(this.ctl.y, -1, 1);
+      let tx = 0, tz = 0;
+      const ac = this.airControl || 1.5; // rad/s^2 (the flying-cars cheat raises it)
+      if (p && Math.abs(_av.dot(right)) < 2) tx = -p * ac * I.x; // W: nose down
+      if (s && Math.abs(_av.dot(fwd)) < 2) tz = s * ac * I.z; // D: roll right
+      if (tx || tz) b.applyTorqueImpulse({ x: (right.x * tx + fwd.x * tz) * dt, y: (right.y * tx + fwd.y * tz) * dt, z: (right.z * tx + fwd.z * tz) * dt }, true);
+      return;
+    }
+    if (av < 3 || v < 0 || this.hbT < 0.8) return;
+    const mu = this.wheels[0].surface.mu * this.tp.mu;
+    const rMax = (0.9 * mu * ACC_G) / av;
+    const rRef = clamp((-v * Math.tan(delta)) / this.WB, -rMax, rMax); // + = turning left
+    const r = _av.dot(up);
+    let M = 0;
+    if (Math.abs(r) > Math.abs(rRef) || r * rRef < 0) M -= 5 * I.y * (r - rRef);
+    const sl = this.slip, sl0 = 0.1;
+    if (Math.abs(sl) > sl0) M -= 6 * I.y * (sl - Math.sign(sl) * sl0);
+    const cap = 0.25 * m * ACC_G * (this.spec.dims.trackF || this.spec.dims.trackR || 1);
+    M = clamp(M, -cap, cap) * dt;
+    if (M) b.applyTorqueImpulse({ x: up.x * M, y: up.y * M, z: up.z * M }, true);
   }
 
   quietFor(dt) {
@@ -453,7 +540,8 @@ export class Vehicle {
     } else if (!this.driver && !this.ai) {
       brk = 0; // parked: handbrake set
     } else if (D.gear >= 0) {
-      if (y > 0.02) thr = y;
+      // W while rolling backwards in a forward gear (after a spin, a handbrake turn): brake first
+      if (y > 0.02) { if (v < -1) brk = y; else thr = y; }
       else if (y < -0.02) {
         if (v > 0.8) brk = -y;
         else {
@@ -474,6 +562,9 @@ export class Vehicle {
       }
     }
     if (D.gear === 0 && this.driver) D.select(1);
+    this.handbrake = c.handbrake && !this.dead ? 1 : 0;
+    // handbrake on a rear-driven car: the driver dips the clutch, so the rears lock and slide
+    if (this.handbrake && !this.bike && !this.driven[0].front) thr = 0;
     // a wrecked or burning-out engine makes less power
     const health = this.health / 1000;
     if (health < 0.3) thr *= 0.4 + health * 2;
@@ -481,7 +572,6 @@ export class Vehicle {
     if (this.bike && this.pitch > 0.5) thr *= clamp(1 - (this.pitch - 0.5) / 0.25, 0, 1);
     this.throttle = thr;
     this.braking = brk;
-    this.handbrake = c.handbrake ? 1 : 0;
     // bike with a hand clutch: Space holds the clutch at walking pace (rev it, let go: clutch-dump wheelie)
     D.clutchIn = this.bike && D.t.coupling === 'clutch' && c.handbrake && Math.abs(v) < 3;
     let omegaC = 0;
@@ -511,14 +601,19 @@ export class Vehicle {
       // lean the rider asks for: the steady-turn lean for the commanded curvature, capped by grip
       const mu = (this.wheels[1].surface.mu || 1) * this.tp.mu;
       const kmax = Math.tan(this.lock) / this.WB;
-      const lat = Math.min(v * v * kmax, 0.85 * mu * ACC_G);
-      const s = clamp(this.ctl.x, -1, 1);
+      const lat = Math.min(v * v * kmax, 0.75 * mu * ACC_G);
+      const s = this.steerIn ?? clamp(this.ctl.x, -1, 1);
       const k = smooth((av - 1.5) / 3);
-      target = k * Math.atan((s * lat) / ACC_G);
+      // a rider swaps lean at ~2 rad/s (a quick flick); faster than that the load on the tyres
+      // swings wildly (the CG has to rise and fall) and grip goes with it
+      const want = k * Math.atan((s * lat) / ACC_G);
+      const cur = this.leanT ?? this.lean;
+      target = this.leanT = cur + clamp(want - cur, -2 * dt, 2 * dt);
       if (av < 1.5) { kp *= 1.5; max *= 1.5; } // feet down
     } else {
       // side stand (left) when parked; once it is past the stand the bike falls over
       target = -0.16;
+      this.leanT = null;
       if (Math.abs(this.lean - target) > 0.35 || av > 2) { kp = kd = 0; }
     }
     let tau = kp * (target - this.lean) - kd * rollRate;
@@ -551,8 +646,13 @@ export class Vehicle {
       }
     }
     const driven = this.driven;
+    // cars without ABS still stop straight with someone driving: a game driver threshold-brakes
+    // (modulates the pedal at the lock-up point), which is what the controller below does
+    const absOn = this.spec.brakes.abs || !!this.driver || !!this.ai;
+    const tcsOn = thr > 0 && (!!this.driver || !!this.ai) && !this.bike;
     let maxSat = 0;
     for (let k = 0; k < SUB; k++) {
+      let tcMax = 0;
       for (const w of W) {
         if (!w.contact || w.Fz <= 0) { w.fx = w.fy = 0; w.sat = 0; continue; }
         const kappa = clamp(w.ux / w.sigX, -3, 3);
@@ -571,12 +671,21 @@ export class Vehicle {
       for (const w of W) {
         // ABS-lite: modulate each wheel's pressure to hold slip just under the peak (integral
         // controller on slip error; real systems cycle at ~10 Hz around the same target)
-        if (this.spec.brakes.abs && this.braking > 0 && w.contact && Math.abs(w.vx) > 1.5) {
+        if (absOn && this.braking > 0 && w.contact && Math.abs(w.vx) > 1.5) {
           const kap = (w.ux / w.sigX) * Math.sign(w.vx);
           const e = kap + this.tp.kp * 0.9;
           w.abs = clamp(w.abs + e * 120 * h, 0.05, 1);
         } else w.abs = 1;
         w.Tbr = w.brake * (w.front || !this.handbrake ? w.abs : 1) + w.rr; // friction torque now
+        // traction control: brake a driven wheel that spins past the peak slip (what a brake-based
+        // "electronic LSD" does on a lifted inside wheel) and trim the engine with the worst one
+        if (tcsOn && w.driven) {
+          // wheel speed against ground speed, as the real thing measures it (forward spin only)
+          const kap = w.omega > 0 ? (w.omega * w.R - w.vx) / Math.max(Math.abs(w.vx), 2) : 0;
+          w.tc = clamp((w.tc || 0) + (kap - this.tp.kp * 1.5) * 40 * h, 0, 1);
+          w.Tbr += w.tc * w.Tb * 0.25;
+          if (w.tc > tcMax) tcMax = w.tc;
+        } else w.tc = 0;
       }
       // drivetrain through the open differential. Brake and rolling-resistance torques on driven
       // wheels go into the coupled equations (they also have to slow the engine's reflected inertia).
@@ -584,7 +693,7 @@ export class Vehicle {
         w.w0 = w.omega;
         w.tau = -w.fx * w.R - (Math.abs(w.omega) > 1e-3 ? Math.sign(w.omega) * w.Tbr : 0);
       }
-      D.integrate(h, driven, thr);
+      D.integrate(h, driven, thr * (1 - 0.7 * tcMax));
       for (const w of W) {
         if (w.driven) {
           // friction cannot reverse the wheel: stop it at zero, and hold it there if it can

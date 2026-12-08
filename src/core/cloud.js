@@ -1,8 +1,8 @@
-// Cloud saves: Firebase Auth (Google, or email + password) + Firestore, behind a tiny interface the save system
-// uses. The `firebase` package is only imported (dynamically) when src/core/firebase-config.js holds
+// Cloud saves and the player's identity: Firebase Auth (Google) + Firestore, behind a tiny interface
+// the save system and the startup's sign-in screen use. The `firebase` package is only imported (dynamically) when src/core/firebase-config.js holds
 // a config, so the game downloads none of it until cloud saves are set up (docs/FIREBASE.md).
 //
-// Firestore layout: players/{uid} = { name, updatedAt }, players/{uid}/slots/{slotId} =
+// Firestore layout: players/{uid} = { name, charName, updatedAt }, players/{uid}/slots/{slotId} =
 // { v, savedAt (client ms), summary (small map for slot cards), data (the save, JSON string),
 // updatedAt (server timestamp) }. firestore.rules lets each user touch only their own subtree.
 import config from './firebase-config.js';
@@ -12,10 +12,11 @@ const WRITE_DELAY = 2500; // ms: debounce writes so an autosave right after a ma
 export default class Cloud {
   constructor() {
     this.configured = !!config;
-    this.user = null; // { uid, name, photo }
+    this.user = null; // { uid, name, first, photo }
+    this.known = false; // true once Firebase has said whether someone is signed in
     this.status = this.configured ? 'signed-out' : 'off'; // off | signed-out | signing-in | syncing | synced | error
     this.error = '';
-    this.notice = ''; // a friendly line for the sign-in form (wrong password, Google not enabled, reset sent)
+    this.notice = ''; // a friendly line for the sign-in screen (Google not enabled, no connection)
     this.fb = null;
     this.ready = null;
     this.listeners = new Set();
@@ -48,7 +49,8 @@ export default class Cloud {
       authMod.getRedirectResult(auth).catch((e) => this.set('error', message(e)));
       await new Promise((resolve) => {
         authMod.onAuthStateChanged(auth, (u) => {
-          this.user = u ? { uid: u.uid, name: u.displayName || u.email || 'Player', photo: u.photoURL || '' } : null;
+          this.known = true;
+          this.user = u ? { uid: u.uid, name: u.displayName || u.email || 'Player', first: firstName(u.displayName, u.email), photo: u.photoURL || '' } : null;
           if (!u) this.set('signed-out');
           else if (this.status === 'signed-out' || this.status === 'signing-in' || this.status === 'off') this.set('syncing');
           else this.emit();
@@ -57,6 +59,8 @@ export default class Cloud {
       });
       return this.fb;
     })().catch((e) => {
+      this.ready = null; // let Retry on the sign-in screen try again
+      this.notice = friendly(e);
       this.set('error', message(e));
       return null;
     });
@@ -85,39 +89,6 @@ export default class Cloud {
       return null;
     }
     return this.user;
-  }
-
-  /** Email + password: sign in, or create the account first when create is true. */
-  async signInEmail(email, password, create = false) {
-    const fb = await this.init();
-    if (!fb) return null;
-    const { A, auth } = fb;
-    this.notice = '';
-    this.set('signing-in');
-    try {
-      if (create) await A.createUserWithEmailAndPassword(auth, email.trim(), password);
-      else await A.signInWithEmailAndPassword(auth, email.trim(), password);
-    } catch (e) {
-      this.notice = friendly(e);
-      this.set('signed-out');
-      return null;
-    }
-    return this.user;
-  }
-
-  async resetPassword(email) {
-    const fb = await this.init();
-    if (!fb) return false;
-    try {
-      await fb.A.sendPasswordResetEmail(fb.auth, email.trim());
-      this.notice = `Password reset email sent to ${email.trim()}.`;
-      this.emit();
-      return true;
-    } catch (e) {
-      this.notice = friendly(e);
-      this.emit();
-      return false;
-    }
   }
 
   async signOut() {
@@ -162,8 +133,7 @@ export default class Cloud {
     const jobs = [...this.pending.entries()];
     this.pending.clear();
     try {
-      const batch = F.writeBatch(db);
-      batch.set(F.doc(db, 'players', uid), { name: String(this.user.name).slice(0, 80), updatedAt: F.serverTimestamp() });
+      const batch = F.writeBatch(db); // slots only: the profile is written on its own (saveProfile)
       for (const [id, s] of jobs) {
         batch.set(F.doc(db, 'players', uid, 'slots', id), {
           v: s.v, savedAt: s.savedAt, summary: s.summary, data: JSON.stringify(s.data), updatedAt: F.serverTimestamp(),
@@ -174,6 +144,36 @@ export default class Cloud {
     } catch (e) {
       for (const [id, s] of jobs) if (!this.pending.has(id)) this.pending.set(id, s); // retry with the next write
       this.set('error', message(e));
+    }
+  }
+
+  /** The stored profile ({ name, charName }) or null. */
+  async profile() {
+    const fb = await this.init();
+    if (!fb || !this.user) return null;
+    try {
+      const snap = await fb.F.getDoc(fb.F.doc(fb.db, 'players', this.user.uid));
+      return snap.exists() ? snap.data() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Write players/{uid} = { name, charName, updatedAt }. Best effort and kept apart from the slot
+   * writes, so a profile the rules refuse (for example before a rules deploy) never blocks saves.
+   */
+  async saveProfile(charName) {
+    if (!this.fb || !this.user) return false;
+    const { F, db } = this.fb;
+    try {
+      await F.setDoc(F.doc(db, 'players', this.user.uid), {
+        name: String(this.user.name).slice(0, 80), charName: String(charName).slice(0, 24), updatedAt: F.serverTimestamp(),
+      });
+      return true;
+    } catch (e) {
+      console.warn('[cloud] profile not saved:', message(e));
+      return false;
     }
   }
 
@@ -192,7 +192,7 @@ export default class Cloud {
   label() {
     return {
       off: 'Local saves only',
-      'signed-out': 'Not signed in · local saves',
+      'signed-out': 'Not signed in · saves stay on this computer',
       'signing-in': 'Signing in…',
       syncing: 'Syncing saves…',
       synced: 'Saves synced',
@@ -201,24 +201,25 @@ export default class Cloud {
   }
 }
 
+/** The first word of a Google display name (or of the email address), for the third character. */
+export function firstName(displayName, email) {
+  const raw = String(displayName || '').trim().split(/\s+/)[0] || String(email || '').split('@')[0].split(/[._+-]/)[0] || '';
+  const clean = raw.replace(/[^\p{L}\p{N}'-]/gu, '').slice(0, 16);
+  return clean ? clean[0].toUpperCase() + clean.slice(1) : 'You';
+}
+
 /** What to tell the player when sign-in fails. */
 function friendly(e) {
   return {
-    'auth/operation-not-allowed': 'Google sign-in is not switched on yet. Use email and password below.',
+    'auth/operation-not-allowed': 'Google sign-in is not switched on for GTA LUMS yet. It is being enabled: try again in a little while.',
     'auth/popup-closed-by-user': '',
     'auth/cancelled-popup-request': '',
-    'auth/invalid-email': 'That email address does not look right.',
-    'auth/missing-email': 'Type your email address first.',
-    'auth/missing-password': 'Type a password.',
-    'auth/invalid-credential': 'Wrong email or password.',
-    'auth/wrong-password': 'Wrong email or password.',
-    'auth/user-not-found': 'No account with that email. Use Create account.',
-    'auth/email-already-in-use': 'There is already an account with that email. Sign in instead.',
-    'auth/weak-password': 'Pick a password of at least 6 characters.',
+    'auth/user-cancelled': '',
     'auth/too-many-requests': 'Too many tries. Wait a minute and try again.',
-    'auth/network-request-failed': 'No connection. Your saves are still kept on this computer.',
-    'auth/unauthorized-domain': 'Sign-in is not allowed from this address (add it under Authorized domains).',
-  }[e?.code] ?? `Sign-in failed (${message(e)}).`;
+    'auth/network-request-failed': 'No connection to Google. Check your internet and try again.',
+    'auth/unauthorized-domain': 'Sign-in is not allowed from this address (add it under Authorized domains in the Firebase console).',
+    'auth/internal-error': 'Google sign-in hit a problem. Try again.',
+  }[e?.code] ?? `Sign-in failed (${message(e)}). Try again.`;
 }
 
 function message(e) {

@@ -101,6 +101,28 @@ export const SPECS = {
     published: { zeroTo100: 7.4, topSpeed: 200, note: 'C&D 0-60 mph 6.9 s; top ~200 km/h (approx)' },
     weight: 10,
   },
+  // Honda Civic Type R (FL5, 2023-). Honda press kit: 4594 x 1890 x 1407 mm, wheelbase 2735, tracks
+  // 1625/1615, kerb 1429 kg (US), K20C1 1996 cc turbo 235 kW (315 hp) @ 6500, 420 Nm @ 2600-4000,
+  // 6-speed manual (ratios 3.625/2.115/1.529/1.125/0.911/0.734, final 4.105: the FK8 box, approx),
+  // 265/30 R19, Brembo fronts, ABS; Honda quotes 0-100 km/h 5.4 s and 275 km/h. Turning radius and
+  // chassis rates approx. The real car has a helical LSD; here it gets the open diff plus traction
+  // control. Not parked anywhere: the ROCKET cheat brings one.
+  typer: {
+    name: 'Hondu Civvic Type-Arr', kind: 'car', style: 'fastback', seats: 4,
+    dims: { length: 4.594, width: 1.89, height: 1.407, wheelbase: 2.735, trackF: 1.625, trackR: 1.615, clearance: 0.125, overhangF: 0.93 },
+    mass: 1429, frontWeight: 0.62, cgHeight: 0.5,
+    tyres: { rF: tyre(265, 30, 19), rR: tyre(265, 30, 19), width: 0.265, wheelMass: 22 },
+    engine: { fuel: 'turbo', idle: 800, redline: 7000, limiter: 7200, torque: [420, 2600, 4000], power: [235, 6500], inertia: 0.12, lowEnd: 0.5 },
+    trans: { type: 'manual', coupling: 'clutch', ratios: [3.625, 2.115, 1.529, 1.125, 0.911, 0.734], reverse: 3.4, final: 4.105, eff: 0.92, shiftTime: 0.25 },
+    drive: 'fwd',
+    brakes: { maxG: 1.6, bias: 0.72, abs: true },
+    steer: { turnRadius: 6.1, rate: 1.5 },
+    aero: { cd: 0.3 }, // approx
+    susp: { fF: 1.7, fR: 1.85, zeta: 0.38, bump: 0.06, droop: 0.08, rollGradient: 3 },
+    tyre: { mu: 1.22, kappaPeak: 0.1, alphaPeak: 6.5 }, // Michelin Pilot Sport 4S class, dry
+    published: { zeroTo100: 5.4, topSpeed: 275, note: 'Honda: 0-100 5.4 s, 275 km/h' },
+    weight: 0,
+  },
   // Toyota Hilux Revo (8th gen AN120) 2.8 double cab, automatic. Toyota spec: 5325 x 1855 x 1815 mm,
   // wheelbase 3085, tracks 1540/1550, clearance 279 (approx), kerb ~2085 kg, 1GD-FTV 2755 cc diesel
   // 130 kW (174 hp) @ 3400, 450 Nm @ 1600-2400 (auto), AC60 6-speed auto 3.600/2.090/1.488/1.000/

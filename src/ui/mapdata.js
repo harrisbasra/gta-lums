@@ -6,7 +6,7 @@ export const SCALE = 2; // pixels per metre in the base map canvas
 const MARGIN = 320; // metres of DHA shown around the campus
 
 // one colour per playable character (blips, portraits, switcher)
-export const CHAR_COLORS = { hamza: '#5aa6e6', zara: '#e0607e', bilal: '#f0a030' };
+export const CHAR_COLORS = { harris: '#5aa6e6', zuri: '#e0607e', player: '#f0a030' };
 export const charColor = (p) => CHAR_COLORS[p?.def?.id] || '#ffffff';
 
 // building fills by style: campus brick tones, DHA dimmed greys
@@ -408,7 +408,7 @@ export function collectBlips(game, near = null, range = Infinity) {
   const out = [];
   const inRange = (p) => !near || (Math.abs(p.x - near.x) < range && Math.abs(p.z - near.z) < range);
   game.players.forEach((pl, i) => {
-    if (i === game.current) return;
+    if (i === game.current || pl.def.locked) return; // the third student is hidden until sign-in
     const p = pl.vehicle ? posOf(pl.vehicle) || pl.pos : pl.pos;
     out.push({ x: p.x, z: p.z, kind: 'char', color: charColor(pl), label: pl.def.name, edge: true });
   });

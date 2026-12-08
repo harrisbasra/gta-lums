@@ -26,10 +26,11 @@ export class Atmosphere {
     this.sky.scale.setScalar(quality.draw);
     scene.add(this.sky);
     const u = this.sky.material.uniforms;
-    u.turbidity.value = 9; // Lahore haze
-    u.rayleigh.value = 1.6;
-    u.mieCoefficient.value = 0.008;
-    u.mieDirectionalG.value = 0.85;
+    // a clear winter afternoon: deep blue overhead, a light haze only near the horizon
+    u.turbidity.value = 3.2;
+    u.rayleigh.value = 1.5;
+    u.mieCoefficient.value = 0.004;
+    u.mieDirectionalG.value = 0.82;
 
     this.sun = new THREE.DirectionalLight(0xfff1dc, 3.2);
     this.sun.castShadow = quality.shadowMap > 0;
@@ -44,11 +45,13 @@ export class Atmosphere {
     this.sun.shadow.normalBias = 0.6;
     scene.add(this.sun, this.sun.target);
 
-    this.hemi = new THREE.HemisphereLight(0xbfd4e6, 0x7d766b, 1.1);
+    // sky fill from above, warm bounce off the lawns and brick from below
+    this.hemi = new THREE.HemisphereLight(0xb3d1ff, 0xa58a68, 1.1);
     scene.add(this.hemi);
-    // thick enough that the world has faded out by the draw distance (Lahore winter haze helps)
-    scene.fog = new THREE.FogExp2(0xc9c3b4, quality.fog);
-    this.hour = 14; // early afternoon in December: low warm sun, long shadows
+    // pale blue aerial haze (the colour of the sky at the horizon), thick enough that the world has
+    // faded out by the draw distance (densities per quality in src/core/chunks.js)
+    scene.fog = new THREE.FogExp2(0xc6d6e6, quality.fog);
+    this.hour = 12.5; // early afternoon in December: the sun as high as it gets (~36 degrees), warm light
     this.focus = new THREE.Vector3();
     this.set(this.hour);
   }
@@ -65,15 +68,17 @@ export class Atmosphere {
     // with a brighter ambient floor (city glow over Lahore) so streets stay readable, as in GTA
     const night = 1 - day;
     this.moon = night > 0.5;
-    this.sun.intensity = this.moon ? 0.55 * night : 3.4 * day;
-    if (this.moon) this.sun.color.set(0x9db4ff);
-    else this.sun.color.setHSL(0.09 - golden * 0.04, 0.5 + golden * 0.4, 0.92 - golden * 0.2);
-    this.hemi.intensity = 0.6 + 0.6 * day;
-    this.hemi.color.setHSL(0.6 - 0.02 * day, 0.35 + 0.1 * night, 0.5 + 0.3 * day);
-    const fogDay = new THREE.Color(0xc9c8c2), fogGold = new THREE.Color(0xd9b48c), fogNight = new THREE.Color(0x1a1e28);
+    this.sun.intensity = this.moon ? 0.8 * night : 3.6 * day;
+    if (this.moon) this.sun.color.set(0xa4bcff);
+    else this.sun.color.setHSL(0.1 - golden * 0.04, 0.75 + golden * 0.2, 0.9 - golden * 0.16);
+    // moonlit nights stay blue and readable: a strong cool ambient (city glow over Lahore)
+    this.hemi.intensity = this.moon ? 1.15 : 0.75 + 0.5 * day;
+    this.hemi.color.setHSL(0.6, 0.4 + 0.3 * night, 0.42 + 0.36 * day);
+    this.hemi.groundColor.setHSL(0.09 - 0.03 * night, 0.3, 0.12 + 0.3 * day);
+    const fogDay = new THREE.Color(0xc6d6e6), fogGold = new THREE.Color(0xe8c49a), fogNight = new THREE.Color(0x1d2840);
     const fog = fogDay.clone().lerp(fogGold, golden * day).lerp(fogNight, 1 - day);
     this.scene.fog.color.copy(fog);
-    this.renderer.toneMappingExposure = 0.8 + 0.2 * day;
+    this.renderer.toneMappingExposure = 1.05 + 0.1 * night;
     this.night = 1 - day;
     this.update(this.focus);
   }

@@ -2,16 +2,23 @@
 // and release to switch. The switch is a sky-cam swoop: the camera jumps up out of the current
 // character in three jerks to ~350 m, pans across campus, and drops in three jerks to the
 // follow camera behind the other character (~3.5 s, state 'switching').
+// A character whose CAST entry is `locked` (the third one, until you sign in with Google) shows
+// greyed out with a lock and cannot be picked; it is also kept out of the world until unlocked.
 import * as THREE from 'three';
 import { portrait } from '../ui/portrait.js';
-import { charColor, whereText, posOf } from '../ui/mapdata.js';
+import { CHAR_COLORS, whereText, posOf } from '../ui/mapdata.js';
 
-// scene text on arrival, picked at random
+// scene text on arrival, picked at random ($ is the character's name)
 const ARRIVALS = {
-  hamza: ['Hamza is pushing a fix at the last minute.', 'Hamza is arguing about tabs versus spaces.', 'Hamza is staring at a failing build.', 'Hamza just woke up from a nap in the Library.'],
-  zara: ['Zara is checking her phone.', 'Zara is on a call about the society budget.', 'Zara is fixing her dupatta and looking unimpressed.', 'Zara is reading the group chat. 214 unread.'],
-  bilal: ['Bilal bhai is fixing his bike chain.', 'Bilal bhai is telling a story nobody asked for.', 'Bilal bhai is negotiating the price of a samosa.', 'Bilal bhai is pretending to look for his ID card.'],
+  harris: ['$ is pushing a fix at the last minute.', '$ is arguing about tabs versus spaces.', '$ is staring at a failing build.', '$ just woke up from a nap in the Library.'],
+  zuri: ['$ is checking her phone.', '$ is on a call about the society budget.', '$ is reading the group chat. 214 unread.', '$ is pretending not to have seen you.'],
+  player: ['$ is late for a class that started ten minutes ago.', '$ is looking for a free plug point.', '$ is deciding between PDC and the Khoka. Again.', '$ is pretending to look for their ID card.'],
 };
+const ANY = ['$ is here.', '$ is checking the time.', '$ is stretching after a long class.'];
+// wheel colours when mapdata has none for an id (index order: blue, pink, orange)
+const FALLBACK = ['#5aa6e6', '#e0607e', '#f0a030'];
+export const castColor = (def, i) => CHAR_COLORS[def?.id] || FALLBACK[i] || '#ffffff';
+const LOCK = '<path d="M-9 -2v-6a9 9 0 0 1 18 0v6" fill="none" stroke="#fff" stroke-width="4"/><rect x="-14" y="-3" width="28" height="22" rx="3" fill="#fff"/><circle cy="7" r="3.5" fill="#26221f"/>';
 // positions of the three portraits on the wheel (degrees, 0 = up, clockwise)
 const SLOTS = [270, 0, 90];
 const ALT = 350;
@@ -28,12 +35,25 @@ export default class Switcher {
     this.look = new THREE.Vector3();
   }
 
-  init() {
+  init(game) {
+    this.syncLocked(game);
     this.desat = document.createElement('div');
     this.desat.className = 'desat';
     this.flash = document.createElement('div');
     this.flash.className = 'whoosh';
     document.body.append(this.desat, this.flash);
+  }
+
+  /** A locked character is not in the world: hidden, without a collider. Called again on sign-in / out. */
+  syncLocked(game) {
+    for (const p of game.players || []) {
+      const off = !!p.def.locked;
+      if (p.lockedAway === off) continue;
+      p.lockedAway = off;
+      p.obj.visible = !off;
+      p.setEnabled?.(!off);
+    }
+    if (this.el) this.render(game);
   }
 
   // ---------------------------------------------------------------- the wheel
@@ -93,7 +113,9 @@ export default class Switcher {
     this.el?.remove();
     this.el = null;
     game.timeScale = 1;
-    if (choose && this.sel >= 0 && this.sel !== game.current && !game.players[this.sel].dead) {
+    const t = game.players[this.sel];
+    if (choose && t?.def.locked) game.audio?.play('ui-back');
+    else if (choose && this.sel >= 0 && this.sel !== game.current && t && !t.dead) {
       this.switchTo(this.sel);
       return;
     }
@@ -106,19 +128,23 @@ export default class Switcher {
     game.players.forEach((p, i) => {
       const a = ((SLOTS[i] - 90) * Math.PI) / 180;
       const x = Math.cos(a) * 190, y = Math.sin(a) * 190;
-      const sel = i === this.sel, me = i === game.current;
-      const col = charColor(p);
-      body += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">
+      const sel = i === this.sel, me = i === game.current, locked = !!p.def.locked;
+      const col = locked ? '#9a958c' : castColor(p.def, i);
+      const name = locked ? 'Locked' : `${p.def.name}${me ? ' (you)' : ''}`;
+      const sub = locked ? 'Sign in to unlock' : whereText(game.world, p.pos.x, p.pos.z);
+      body += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" class="${locked ? 'locked' : ''}">
         <clipPath id="pc${i}"><circle r="70"/></clipPath>
         <circle class="portrait ${sel ? 'sel' : ''}" r="74" style="${sel ? `stroke:${col}` : ''}"/>
-        <image href="${portrait(p.def, 160)}" x="-70" y="-70" width="140" height="140" clip-path="url(#pc${i})" opacity="${p.dead ? 0.35 : 1}"/>
-        <text class="centre-sub" y="${y > 0 ? 98 : -96}" style="fill:${col};font-size:22px;font-family:var(--display);font-weight:normal">${p.def.name}${me ? ' (you)' : ''}</text>
-        <text class="count" y="${y > 0 ? 120 : -118}">${whereText(game.world, p.pos.x, p.pos.z)}</text>
+        <image href="${portrait(p.def, 160)}" x="-70" y="-70" width="140" height="140" clip-path="url(#pc${i})" opacity="${p.dead ? 0.35 : 1}" style="${locked ? 'filter:grayscale(1) brightness(.28)' : ''}"/>
+        ${locked ? `<g transform="translate(0 -4) scale(1.3)">${LOCK}</g>` : ''}
+        <text class="centre-sub" y="${y > 0 ? 98 : -96}" style="fill:${col};font-size:22px;font-family:var(--head);font-weight:600;letter-spacing:1px;text-transform:uppercase">${name}</text>
+        <text class="count" y="${y > 0 ? 120 : -118}">${sub}</text>
       </g>`;
     });
     const t = game.players[this.sel];
-    body += `<text class="centre-name" y="-6">${t && this.sel !== game.current ? t.def.name : 'Switch'}</text>`;
-    body += `<text class="centre-sub" y="20">${t && this.sel !== game.current ? t.def.tag : 'Point and release'}</text>`;
+    const other = t && this.sel !== game.current;
+    body += `<text class="centre-name" y="-6">${other ? (t.def.locked ? 'Locked' : t.def.name) : 'Switch'}</text>`;
+    body += `<text class="centre-sub" y="20">${other ? (t.def.locked ? 'Sign in with Google to play as you' : t.def.tag) : 'Point and release'}</text>`;
     this.el.innerHTML = `<svg viewBox="-310 -310 620 620">${body}</svg>`;
   }
 
@@ -126,7 +152,7 @@ export default class Switcher {
   /** Start the sky-cam switch to character index i (also used by the menu). */
   switchTo(i) {
     const game = this.game;
-    if (i === game.current || this.swoop || !game.players[i]) return;
+    if (i === game.current || this.swoop || !game.players[i] || game.players[i].def.locked) return;
     const cam = game.camera;
     const A = this.focus(game.players[game.current]);
     const B = this.focus(game.players[i]);
@@ -202,7 +228,7 @@ export default class Switcher {
     game.cam.curDist = game.player.vehicle ? 6.5 : 4.2;
     game.state = 'play';
     this.desat.classList.remove('on');
-    const lines = ARRIVALS[game.player.def.id] || [`${game.player.def.name} is here.`];
-    game.notify?.(lines[Math.floor(Math.random() * lines.length)], 4000);
+    const lines = ARRIVALS[game.player.def.id] || ANY;
+    game.notify?.(lines[Math.floor(Math.random() * lines.length)].replace('$', game.player.def.name), 4000);
   }
 }

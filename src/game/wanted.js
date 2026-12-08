@@ -44,10 +44,13 @@ export default class Wanted {
   }
 
   init(game) {
-    // the main gate: the gate nearest the Khoka side of campus (guess), with a free spot inside
-    const gates = game.world.data.gates || [];
-    const g = gates[0] || { x: 0, z: 0 };
-    this.gate = this.freeSpotNear(g.x, g.z);
+    // the main gate (campus.json gates[].main, the north gate): a free spot inside, facing into campus
+    if (game.mainGateSpot) this.gate = game.mainGateSpot();
+    else {
+      const gates = game.world.data.gates || [];
+      const g = gates.find((x) => x.main) || gates[0] || { x: 0, z: 0 };
+      this.gate = this.freeSpotNear(g.x, g.z);
+    }
   }
 
   freeSpotNear(x, z) {

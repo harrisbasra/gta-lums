@@ -48,6 +48,8 @@ export function torqueCurve(e) {
   };
 }
 
+const g1Now = (d, c) => d.gear > 1 && Math.abs(c.speed) < 2.5 && c.thr > 0.3;
+
 export class Drivetrain {
   constructor(spec) {
     this.spec = spec;
@@ -152,12 +154,15 @@ export class Drivetrain {
     const t = this.t, e = this.e;
     this.sinceShift += dt;
     this.throttle = c.thr;
-    const absC = Math.abs(c.omegaC);
+    // carrier speed in the gear's own direction (rolling backwards in first is not "revving")
+    const absC = this.gear > 0 ? Math.max(0, c.omegaC) : Math.abs(c.omegaC);
     // gear selection (reverse requests come from the vehicle)
     if (this.gear > 0 && t.type !== 'cvt' && t.type !== 'direct') {
       if (this.shiftT > 0) {
         this.shiftT -= dt;
         if (this.pendingGear && this.shiftT < (t.shiftTime || 0.3) * 0.5) { this.gear = this.pendingGear; this.pendingGear = 0; }
+      } else if (g1Now(this, c)) {
+        this.select(1); // nearly stopped with the throttle open: straight into first, as a driver would
       } else if (this.sinceShift > 0.8) {
         const g = this.gear;
         const rpmIn = absC * Math.abs(this.ratio(g)) * RPM;
@@ -183,7 +188,9 @@ export class Drivetrain {
       if (t.coupling === 'centrifugal') eng = smooth((rpm - 1900) / 1700); // shoes bite ~1900, full ~3600 (guess)
       else {
         const launch = Math.abs(c.speed) < 4 && Math.abs(this.gear) === 1;
-        const lo = e.idle + 150, hi = Math.max(e.idle + 900, e.torque[1] * 0.55);
+        // a driver launching hard lets the revs rise towards peak torque before the clutch bites
+        const th = clamp(c.thr, 0, 1);
+        const lo = e.idle + 150 + 400 * th, hi = Math.max(e.idle + 900, e.torque[1] * (0.55 + 0.35 * th));
         eng = launch ? smooth((rpm - lo) / (hi - lo)) : 1;
         if (eng > 0.97) eng = 1;
         // coasting to a stop or braking at walking pace: clutch down so it does not stall

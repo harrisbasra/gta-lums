@@ -43,7 +43,7 @@ function mergeAll(geos, ao = true) {
     for (let k = 0; k < g.attributes.position.count; k++) {
       // darker underneath and inside: cheap ambient occlusion baked into vertex colours
       const y = g.attributes.position.getY(k);
-      const v = ao ? 0.62 + 0.38 * THREE.MathUtils.clamp(y + 0.6, 0, 1.2) / 1.2 : 1;
+      const v = ao ? 0.7 + 0.3 * THREE.MathUtils.clamp(y + 0.6, 0, 1.2) / 1.2 : 1;
       C.set([v, v, v], (o + k) * 3);
     }
     o += g.attributes.position.count;
@@ -212,9 +212,10 @@ export function buildTrees(data, scene) {
   const atlasMat = (tex) => foliageMaterial({ map: tex, alphaTest: 0.5, roughness: 0.92, vertexColors: true });
   const mats = {
     // sheesham/neem: fine light leaflets; pipal/jaman: bigger, darker leaves; eucalyptus: grey-green
-    broad: atlasMat(treeAtlas(21, { hue: 92, sat: 40, light: 32, leaf: 0.9, skinLight: 4 })),
-    round: atlasMat(treeAtlas(22, { hue: 100, sat: 34, light: 24, leaf: 1.3, skinLight: 0 })),
-    tall: atlasMat(treeAtlas(23, { hue: 85, sat: 26, light: 30, leaf: 0.8, skinLight: 2 })),
+    // (lightness pitched for sunlit leaves: the darker originals read black-green on screen)
+    broad: atlasMat(treeAtlas(21, { hue: 92, sat: 42, light: 39, leaf: 0.9, skinLight: 10 })),
+    round: atlasMat(treeAtlas(22, { hue: 100, sat: 38, light: 33, leaf: 1.3, skinLight: 7 })),
+    tall: atlasMat(treeAtlas(23, { hue: 82, sat: 34, light: 40, leaf: 0.8, skinLight: 11 })),
     palm: foliageMaterial({ map: frondTexture(31), alphaTest: 0.45, roughness: 0.9, vertexColors: true }),
   };
   // lumps are 80-triangle icosahedra (20 on 'low'): ~400 triangles a crown keeps 1,600 trees cheap
@@ -259,7 +260,7 @@ export function buildTrees(data, scene) {
     group.add(im);
   };
   // amaltas in bloom: a few broad crowns pushed towards yellow
-  const leafTint = (tr) => (tr.bloom ? tint.setHSL(0.15, 0.55, 0.9) : tint.setHSL(0.22 + tr.hue * 0.07, 0.3 + tr.hue * 0.2, 0.72 + tr.hue * 0.25));
+  const leafTint = (tr) => (tr.bloom ? tint.setHSL(0.15, 0.55, 0.9) : tint.setHSL(0.2 + tr.hue * 0.08, 0.3 + tr.hue * 0.2, 0.8 + tr.hue * 0.18));
   // traced crowns run large where canopies merge; real campus trees are mostly 6-10 m across
   const crownR = (tr) => Math.min(Math.max(tr.cr * 0.7, 1.6), 4.8) * tr.s;
   for (const k of ['broad', 'round', 'tall']) make(geos[k], mats[k], kinds[k], (tr) => { const R = crownR(tr); return [tr.x, 0, tr.z, R, R, R]; }, leafTint);

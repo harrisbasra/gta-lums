@@ -1,6 +1,6 @@
 # Cloud saves (Firebase)
 
-GTA LUMS saves to `localStorage` in the browser (three slots plus an autosave). With Firebase, players can also **sign in** (Google, or email and password) and their saves are stored in Firestore, so they follow them to any computer.
+GTA LUMS saves to `localStorage` in the browser (three slots plus an autosave). Players **must sign in with Google** before Story Mode: the sign-in screen comes right after the loading screen. Their saves are then also stored in Firestore, so they follow them to any computer, and signing in unlocks the third playable character, named after the player (the first word of their Google name).
 
 **Project:** "GTA LUMS", project id `smd-assignment-four-2b38b` (an older project of the owner's, cleaned and renamed). Its web config is in `src/core/firebase-config.js` and `.firebaserc` points the Firebase CLI at it.
 
@@ -9,36 +9,42 @@ GTA LUMS saves to `localStorage` in the browser (three slots plus an autosave). 
 | Piece | State |
 |---|---|
 | Web config in `src/core/firebase-config.js` | done |
-| Email / password sign-in | enabled |
-| Google sign-in | **not enabled yet** (one click, step 2 below). Until then the game says so and points players at the email form. |
+| Google sign-in | **required by the game; enable it in the console** (one click, step 2 below). Until then the sign-in screen answers "Google sign-in is not switched on for GTA LUMS yet". |
+| Email / password sign-in | enabled in the console, but no longer offered in the game (Google only). It can be switched off. |
 | Authorized domains | `localhost`, `harrisbasra.github.io` |
 | Firestore (default) database | created, empty |
-| `firestore.rules` | **not deployed yet** (step 3). Until they are, Firestore is in whatever mode it was created in. |
+| `firestore.rules` | deployed once; **changed since** (the profile gained `charName`): redeploy (step 3). Until then the profile write is refused, which the game ignores (saves still sync). |
 
-Set the config to `null` to switch cloud saves off: the ONLINE menu then shows "Sign in (not set up)", everything works locally, and nothing from the `firebase` package is downloaded (it is loaded with a dynamic `import()`).
+Set the config to `null` to switch cloud saves off: there is then no sign-in screen, the Profile menu shows "Sign in" greyed out, everything works locally, and nothing from the `firebase` package is downloaded (it is loaded with a dynamic `import()`).
+
+**`?offline`** in the address (for example `http://localhost:5173/?offline`) skips the sign-in screen: for development and for the automated screenshot scripts. The game then saves locally, the third character stays locked, and you can still sign in from *Profile* in the main menu or the pause menu's GAME tab.
 
 ## How it works
 
 - `src/game/save.js` captures and restores saves and keeps them in `localStorage` under `gta-lums-saves-v1`.
-- `src/core/cloud.js` signs in with Google (a popup, or a full-page redirect where popups are blocked) or email and password (with create account and password reset), and reads and writes Firestore.
+- `src/core/cloud.js` signs in with Google (a popup, or a full-page redirect where popups are blocked, which is also what a gamepad press gets since it is not a user gesture to the browser), and reads and writes Firestore.
+- `src/ui/startup.js` shows the sign-in screen after the loading screen unless Firebase already has a signed-in user (sessions persist), and moves on to the main menu once someone is signed in. Signing out (main menu *Profile*, or the pause menu's GAME tab, which reloads the page) returns to it.
+- `src/game/save.js` (`identity()`, `setPlayerIdentity()`) unlocks the third character (`CAST` entry with id `player`) on sign-in: `locked = false` and `name` = the stored `charName`, or the first word of the Google display name, which is then stored. Signing out locks it again and puts back the default name. A save made as that character loads as the first character while locked.
 - On sign-in the local and cloud saves are merged: for each slot the newest copy wins and the other is kept as `<slot>-backup` (shown under "Autosave and backups"). Both sides end up the same.
 - Writes are debounced (2.5 s) and batched, so an autosave right after a manual save costs one round trip.
 
 Firestore layout:
 
 ```
-players/{uid}                 { name, updatedAt }
+players/{uid}                 { name, charName, updatedAt }
 players/{uid}/slots/{slotId}  { v, savedAt, summary, data, updatedAt }
 ```
 
-`slotId` is `slot1`, `slot2`, `slot3` or `auto`, optionally followed by `-backup`. `data` is the save as a JSON string (at most 200 kB, a real save is about 2 kB), `summary` is the small map the slot cards show, `savedAt` is the client time in ms and `updatedAt` a server timestamp.
+`name` is the Google display name, `charName` the third character's name (at most 24 characters). The profile is written on its own, best effort, never in the same batch as the slots, so a refused profile write cannot block saves.
 
-`firestore.rules` lets a signed-in user read and write only their own `players/{uid}` document and its `slots`, checks the field names and types, the slot id and the size of `data`, and denies every other path.
+`slotId` is `slot1`, `slot2`, `slot3` or `auto`, optionally followed by `-backup`. `data` is the save as a JSON string (at most 200 kB, a real save is about 2 kB), `summary` is the small map the slot cards show (character, place, cash, play time, missions and `thumb`, a 256×144 JPEG data URL of the view when it was saved, about 6-10 kB), `savedAt` is the client time in ms and `updatedAt` a server timestamp.
+
+`firestore.rules` lets a signed-in user read and write only their own `players/{uid}` document and its `slots`, checks the field names and types (`charName` optional, a string of at most 24 characters), the slot id and the size of `data`, and denies every other path.
 
 ## Setting it up
 
 1. **Config.** Already in `src/core/firebase-config.js` (from *Project settings → General → Your apps → Web app*). The web config is not a secret; the rules protect the data.
-2. **Enable Google sign-in.** <https://console.firebase.google.com/project/smd-assignment-four-2b38b/authentication/providers> → *Add new provider* → **Google** → *Enable*, pick the project support email, *Save*. Nothing in the code changes: the "Sign in with Google" button starts working (until then it answers `auth/operation-not-allowed`, which the game shows as "Google sign-in is not switched on yet. Use email and password below.").
+2. **Enable Google sign-in.** <https://console.firebase.google.com/project/smd-assignment-four-2b38b/authentication/providers> → *Add new provider* → **Google** → *Enable*, pick the project support email, *Save*. Nothing in the code changes: the "Sign in with Google" button starts working (until then it answers `auth/operation-not-allowed`, which the sign-in screen shows as "Google sign-in is not switched on for GTA LUMS yet").
 3. **Deploy the rules** from the repo root (`firebase.json` points only at `firestore.rules`, `.firebaserc` at the project):
    ```sh
    npm install -g firebase-tools   # or use npx firebase-tools
@@ -47,13 +53,14 @@ players/{uid}/slots/{slotId}  { v, savedAt, summary, data, updatedAt }
    ```
    Re-run the deploy whenever `firestore.rules` changes. Check it in the console under *Firestore Database → Rules*.
 4. **Authorized domains** (*Authentication → Settings → Authorized domains*): `localhost` and `harrisbasra.github.io` are there. Add any other host the game is served from, or sign-in fails with `auth/unauthorized-domain`.
-5. **Email/password** is enabled (*Authentication → Sign-in method → Email/Password*). Password reset emails come from Firebase's default template (*Authentication → Templates* to change the wording or sender name).
-6. Run `npm run dev`, open the game, *Online*, and sign in. The profile chip (top right of the main menu, and in the pause menu's GAME tab) shows your name and "Saves synced" after the first save. Saves appear in Firestore under `players/<uid>/slots`.
+5. **Email/password** is still enabled in the console but the game no longer offers it; disable it under *Authentication → Sign-in method* if you like.
+6. Run `npm run dev`, open the game and sign in on the sign-in screen. The profile card (top right of the main menu, and in the pause menu's GAME tab) shows your Google photo, name and "Saves synced" after the first save. Saves appear in Firestore under `players/<uid>/slots`, the profile under `players/<uid>`.
 
 ### Sign-in in the game
 
-- Main menu → **Online**: *Sign in with Google*, or *Sign in with email* (the panel on the right has the form: *Sign in*, *Create account*, *Forgot password?*). *Sign out* once signed in.
-- Pause menu → **GAME** tab: the same form under "Sign in to keep your saves in the cloud".
+- After the loading screen: the sign-in screen (*Sign in with Google*, or <kbd>Enter</kbd> / gamepad A). Skipped when already signed in, or with `?offline`.
+- Main menu → **Profile**: your account, sync state and character; *Sign out* returns to the sign-in screen.
+- Pause menu → **GAME** tab: *Sign out* (asks once, autosaves, then reloads to the sign-in screen); with `?offline`, *Sign in with Google*.
 - Google uses a popup and falls back to a full-page redirect where popups are blocked.
 
 ## Costs

@@ -2,12 +2,16 @@
 // signed in, mirrored to Firestore through src/core/cloud.js. Autosaves every 3 minutes of play and
 // shortly after a mission is passed, with the spinning save icon in the HUD.
 //
-// A save is { id, v, savedAt (ms), summary {character, charId, place, cash, playTime, missions},
+// A save is { id, v, savedAt (ms), summary {character, charId, place, cash, playTime, missions, thumb (small JPEG data URL)},
 // data {current, players [{x, y, z, heading, health, armour}], weapons {inventory, current}, cash,
 // stats, missions {passed [ids], passedCount}, wanted (always 0), hour, settings} }.
 //
 // API: slots() (cards in display order), get(id), latest(), write(id), load(id), loadWithFade(id),
 // remove(id), canSave() -> '' or the reason it cannot, cloud (Cloud), tabGame(main, menu).
+//
+// Identity: signing in with Google unlocks the third playable character (the CAST member with
+// id 'player', or any with a `locked` field) and names them after the player's first name; signing
+// out locks them again. See unlockSlot() and docs/FIREBASE.md.
 import Cloud from '../core/cloud.js';
 import { CAST } from '../player/character.js';
 import { whereText, posOf } from '../ui/mapdata.js';
@@ -25,6 +29,34 @@ const ORDER = [...MANUAL, AUTO];
 const CARRY = ['sensitivity', 'invertY', 'fov', 'volume', 'music', 'minimapRotate', 'showFps'];
 
 const r2 = (v) => Math.round(v * 100) / 100;
+const THUMB_W = 256, THUMB_H = 144;
+const ART = (n) => `${import.meta.env.BASE_URL}art/loading-${n}.jpg`;
+
+/** The CAST member that sign-in unlocks (the third character), or null with an older cast. */
+export const unlockSlot = () => CAST.find((c) => c.id === 'player' || 'locked' in c) || null;
+let slotDefault = null; // the third character's name and lock as CAST declares them, kept for sign-out
+
+/** Unlock the third character under name, or lock it again (name null). Updates the live Player too. */
+export function setPlayerIdentity(game, name) {
+  const def = unlockSlot();
+  if (!def) return;
+  slotDefault ||= { name: def.name, locked: !!def.locked, tag: def.tag };
+  def.name = name || slotDefault.name;
+  def.locked = name ? false : slotDefault.locked;
+  def.tag = name && /sign in/i.test(slotDefault.tag || '') ? 'New on campus' : slotDefault.tag; // "Unlocks when you sign in" no longer applies
+  const i = CAST.indexOf(def);
+  const p = game?.players?.[i];
+  if (p && p.def !== def) Object.assign(p.def, { name: def.name, locked: def.locked, tag: def.tag });
+  game?.switcher?.syncLocked?.(game);
+}
+
+/** A thumbnail for a slot: the captured frame, or a piece of loading artwork picked from the slot. */
+export function slotThumb(id, s) {
+  if (s?.summary?.thumb) return s.summary.thumb;
+  let h = 0;
+  for (const ch of `${id}${s?.summary?.place || ''}`) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return ART((h % 6) + 1);
+}
 
 export function slotName(id) {
   const base = id.replace(/-backup$/, '');
@@ -44,16 +76,18 @@ export function savedDate(ms) {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-/** The HTML of one slot card (pause menu GAME tab and the title's Load Game). */
-export function slotCard(id, s, buttons = '') {
-  if (!s) return `<div class="slotcard empty"><div class="sc-head"><b>${slotName(id)}</b></div><p class="note">Empty</p>${buttons}</div>`;
+/** The HTML of one slot card (pause menu GAME tab and the title's Load Game): thumbnail, who, where, stats. */
+export function slotCard(id, s, buttons = '', big = false) {
+  if (!s) return `<div class="slotcard empty"><div class="sc-thumb"><div class="sc-cap"><b>${slotName(id)}</b><span>Empty</span></div></div>${buttons}</div>`;
   const m = s.summary || {};
   const def = CAST.find((c) => c.id === m.charId) || CAST[0];
-  return `<div class="slotcard">
-    <img src="${portrait(def, 96)}" alt="">
-    <div class="sc-head"><b>${slotName(id)}</b><span>${savedDate(s.savedAt)}</span></div>
-    <div class="sc-who">${esc(m.character || def.name)} · ${esc(m.place || 'LUMS campus')}</div>
-    <div class="sc-meta"><span>Rs. ${Math.round(m.cash || 0).toLocaleString('en-US')}</span><span>${playTime(m.playTime)}</span><span>${m.missions || 0} missions</span></div>
+  return `<div class="slotcard ${big ? 'sc-big' : ''}">
+    <div class="sc-thumb" style="background-image:url('${esc(slotThumb(id, s))}')"><div class="sc-cap"><b>${slotName(id)}</b><span>${savedDate(s.savedAt)}</span></div></div>
+    <div class="sc-info">
+      <img src="${portrait(def, 96)}" alt="">
+      <div><div class="sc-who">${esc(m.character || def.name)}</div><div class="sc-where">${esc(m.place || 'LUMS campus')}</div></div>
+    </div>
+    <div class="sc-meta"><span class="sc-cash">Rs. ${Math.round(m.cash || 0).toLocaleString('en-US')}</span><span>${playTime(m.playTime)}</span><span>${m.missions || 0} missions</span></div>
     ${buttons}
   </div>`;
 }
@@ -125,7 +159,28 @@ export default class Save {
       character: p.def.name, charId: p.def.id, place: whereText(g.world, here.x, here.z),
       cash: data.cash, playTime: Math.round(g.stats.playTime), missions: data.missions.passedCount,
     };
+    const thumb = this.thumb();
+    if (thumb) summary.thumb = thumb;
     return { id, v: VERSION, savedAt: Date.now(), summary, data };
+  }
+
+  /** A small JPEG of the current view: render once more and copy it before the browser clears it. */
+  thumb() {
+    const g = this.game;
+    try {
+      g.renderer.render(g.scene, g.camera);
+      const src = g.renderer.domElement;
+      const cv = document.createElement('canvas');
+      cv.width = THUMB_W;
+      cv.height = THUMB_H;
+      let w = src.width, h = (src.width * THUMB_H) / THUMB_W;
+      if (h > src.height) { h = src.height; w = (h * THUMB_W) / THUMB_H; }
+      cv.getContext('2d').drawImage(src, (src.width - w) / 2, (src.height - h) / 2, w, h, 0, 0, THUMB_W, THUMB_H);
+      const url = cv.toDataURL('image/jpeg', 0.62);
+      return url.length < 40000 ? url : '';
+    } catch {
+      return '';
+    }
   }
 
   apply(data) {
@@ -148,6 +203,7 @@ export default class Save {
       p.place(x, z, +s.heading || 0, Math.max(0, +s.y || 0));
     });
     g.current = Math.max(0, Math.min(g.players.length - 1, data.current | 0));
+    if (g.player.def.locked) g.current = 0; // saved as the third character, now signed out
     g.cam.yaw = g.player.heading;
     g.cam.pitch = -0.18;
     const W = g.weapons;
@@ -257,8 +313,27 @@ export default class Save {
 
   onCloud() {
     const c = this.cloud;
+    this.identity();
     if (c.user && this.mergedUid !== c.user.uid) this.merge();
     if (this.game.menu?.isOpen && this.game.menu.tab === 'game') this.game.menu.select('game', true);
+    this.game.startup?.refresh?.();
+  }
+
+  /** Signed in: unlock the third character under the player's first name (stored in the profile). */
+  async identity() {
+    const c = this.cloud, u = c.user;
+    if (!u) {
+      if (this.namedUid) { this.namedUid = null; setPlayerIdentity(this.game, null); }
+      return;
+    }
+    if (this.namedUid === u.uid) return;
+    this.namedUid = u.uid;
+    setPlayerIdentity(this.game, u.first);
+    const prof = await c.profile();
+    if (c.user?.uid !== u.uid) return;
+    const stored = typeof prof?.charName === 'string' && prof.charName.trim();
+    if (stored) setPlayerIdentity(this.game, stored.slice(0, 16));
+    else c.saveProfile(u.first);
     this.game.startup?.refresh?.();
   }
 
@@ -313,8 +388,7 @@ export default class Save {
       .map(([id, s]) => slotCard(id, s, `<div class="sc-btns">${btn('load', id, 'Load')}${btn('del', id, 'Delete', 'ghost')}</div>`)).join('');
     main.innerHTML = `<div class="tab savetab">
       <h2>Game</h2>
-      <div class="profilebar">${profileChip(c)}${c.user || !c.configured ? authBox(c) : ''}</div>
-      ${c.configured && !c.user ? `<details class="signin" ${c.notice || c.status === 'signing-in' ? 'open' : ''}><summary>Sign in to keep your saves in the cloud</summary>${authBox(c)}</details>` : ''}
+      <div class="profilebar">${profileChip(c, true)}${authBox(c)}</div>
       <h3>Save game</h3>
       ${why ? `<p class="note">${why}</p>` : '<p class="note">Saves the position, health and armour of all three characters, weapons, cash, stats, missions and the time of day.</p>'}
       <div class="slots">${manual}</div>
@@ -346,64 +420,48 @@ export default class Save {
   }
 }
 
-/** Sign-in panel: Google button plus an email + password form (or Sign out when signed in). */
-export function authBox(cloud) {
-  if (!cloud.configured) return '<button class="btn small off" disabled title="Cloud saves are not set up (src/core/firebase-config.js is null). Saves stay in this browser.">Sign in (not set up)</button>';
-  if (cloud.user) return '<div class="authbox"><button class="btn small" data-auth="signout">Sign out</button></div>';
+/** Google's "G", for the sign-in button (Google sign-in branding guidelines). */
+export const GOOGLE_G = `<svg class="gg" viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
+
+/** The Google button (white, the G, "Sign in with Google"). */
+export function googleButton(cloud, cls = '') {
   const busy = cloud.status === 'signing-in';
-  return `<form class="authbox" autocomplete="on" onsubmit="return false">
-    <button type="button" class="btn small google" data-auth="google" ${busy ? 'disabled' : ''}>Sign in with Google</button>
-    <div class="or">or with email</div>
-    <input type="email" name="email" placeholder="Email" autocomplete="email" value="${esc(cloud.lastEmail || '')}">
-    <input type="password" name="password" placeholder="Password (6+ characters)" autocomplete="current-password">
-    <div class="authbtns">
-      <button type="submit" class="btn small" data-auth="signin" ${busy ? 'disabled' : ''}>Sign in</button>
-      <button type="button" class="btn small ghost" data-auth="create" ${busy ? 'disabled' : ''}>Create account</button>
-      <button type="button" class="linkbtn" data-auth="reset">Forgot password?</button>
-    </div>
-    <p class="authmsg">${esc(cloud.notice)}</p>
-  </form>`;
+  return `<button type="button" class="gsi ${cls}" data-auth="google" ${busy ? 'disabled' : ''}>${GOOGLE_G}<span>${busy ? 'Signing in…' : 'Sign in with Google'}</span></button>`;
 }
 
-/** Wire the buttons of an authBox inside root. Typing in the fields never reaches the game's keys. */
+/** Pause menu GAME tab: Sign out when signed in, the Google button when playing offline. */
+export function authBox(cloud) {
+  if (!cloud.configured) return '';
+  if (cloud.user) return '<div class="authbox"><button class="btn small ghost" data-auth="signout">Sign out</button></div>';
+  return `<div class="authbox">${googleButton(cloud, 'gsi-sm')}<p class="authmsg">${esc(cloud.notice)}</p></div>`;
+}
+
+/** Wire the buttons of an authBox inside root. Signing out from the pause menu returns to the sign-in screen. */
 export function bindAuth(root, save) {
   const box = root.querySelector('.authbox');
   if (!box) return;
-  for (const inp of box.querySelectorAll('input')) {
-    inp.addEventListener('keydown', (e) => {
-      e.stopPropagation();
-      if (e.key === 'Enter') { e.preventDefault(); box.querySelector('[data-auth=signin]')?.click(); }
-      if (e.key === 'Escape') inp.blur();
-    });
-    inp.addEventListener('keyup', (e) => e.stopPropagation());
-  }
   box.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-auth]');
     if (!b || b.disabled) return;
     e.preventDefault();
-    const c = save.cloud, act = b.dataset.auth;
-    const email = box.querySelector('[name=email]')?.value || '';
-    const pw = box.querySelector('[name=password]')?.value || '';
-    const msg = box.querySelector('.authmsg');
-    c.lastEmail = email; // the panel re-renders on status changes: keep what was typed
+    const act = b.dataset.auth;
     save.game.audio?.play(act === 'signout' ? 'ui-back' : 'ui-select');
-    if (act === 'signout') return save.signOut();
     if (act === 'google') return save.signIn();
-    if (act === 'reset') {
-      if (!email) { msg.textContent = 'Type your email address, then press Forgot password.'; return; }
-      return c.resetPassword(email);
-    }
-    if (!email || !pw) { msg.textContent = 'Type your email and password.'; return; }
-    return c.signInEmail(email, pw, act === 'create');
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sign out and quit to the title?'; return; }
+    if (!save.canSave()) save.write(AUTO, { quiet: true });
+    await save.cloud.flush();
+    await save.signOut();
+    await fadeTo(1, 500);
+    location.reload(); // back through the loading screen to the sign-in screen
   });
 }
 
-/** The profile chip: avatar (photo or initial), name, sync state. */
-export function profileChip(cloud) {
+/** The profile chip: Google photo (or initial), name, sync state. */
+export function profileChip(cloud, wide = false) {
   const u = cloud.user;
-  const name = u ? u.name : 'Guest';
+  const name = u ? u.name : cloud.configured ? 'Guest' : 'Offline';
   const av = u?.photo ? `<img src="${esc(u.photo)}" alt="" referrerpolicy="no-referrer">` : `<span>${esc(name[0] || '?').toUpperCase()}</span>`;
-  return `<div class="profilechip ${cloud.status}"><i class="av">${av}</i><div><b>${esc(name)}</b><small>${esc(cloud.label())}</small></div></div>`;
+  return `<div class="profilechip ${cloud.status} ${wide ? 'wide' : ''}"><i class="av">${av}</i><div><b>${esc(name)}</b><small><i class="dot"></i>${esc(cloud.label())}</small></div></div>`;
 }
 
 function read() {

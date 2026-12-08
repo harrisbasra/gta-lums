@@ -39,7 +39,8 @@ export class Game {
       this.scene.add(p.obj);
       return p;
     });
-    const spots = [this.spawnNear('Khoka Smoking Spot', 0), this.spawnNear('SDSB', 1), this.spawnNear('Male Hostel 7', 2)];
+    // you start just inside the main gate; the other two are elsewhere on campus
+    const spots = [this.mainGateSpot(), this.spawnNear('SDSB', 1), this.spawnNear('Male Hostel 7', 2)];
     this.players.forEach((p, i) => p.place(spots[i].x, spots[i].z, spots[i].h));
     this.current = 0;
     this.cam.yaw = this.player.heading;
@@ -47,7 +48,7 @@ export class Game {
     // optional systems: loaded if present so the game still runs while they are being built
     const modules = import.meta.glob('./*.js');
     const core = new URLSearchParams(location.search).has('core'); // ?core: world and player only
-    for (const mod of core ? [] : ['audio', 'effects', 'vehicles', 'weapons', 'peds', 'wanted', 'hud', 'menu', 'wheel', 'switcher', 'missions', 'save']) {
+    for (const mod of core ? [] : ['audio', 'effects', 'vehicles', 'weapons', 'peds', 'wanted', 'hud', 'menu', 'wheel', 'switcher', 'missions', 'save', 'cheats']) {
       const load = modules[`./${mod}.js`];
       if (!load) continue;
       const m = await load();
@@ -63,6 +64,28 @@ export class Game {
   }
 
   get player() { return this.players[this.current]; }
+
+  /**
+   * A free spot just inside the main gate (campus.json gates[].main), on the kerb beside the
+   * entrance road, facing into campus. Used for the start and for WASTED/BUSTED respawns.
+   */
+  mainGateSpot() {
+    const gates = this.world.data.gates || [];
+    const g = gates.find((x) => x.main) || gates[0];
+    if (!g) return this.spawnNear('Khoka', 0);
+    const [dx, dz] = g.in || [0, 1];
+    const side = (g.w || 7) / 2 + 2.5; // off the carriageway, on the right-hand verge
+    const h = Math.atan2(-dx, -dz);
+    // 2.5 m clear all round, so the follow camera is not jammed against the guard house
+    for (let along = 18; along < 70; along += 3)
+      for (const s of [side, -side, side + 2, -side - 2]) {
+        const x = g.x + dx * along - dz * s, z = g.z + dz * along + dx * s;
+        if (!this.world.inCampus(x, z) || this.world.collision.inside(x, 1, z)) continue;
+        if (this.world.collision.resolve(x, z, 2.5).hit) continue;
+        return { x, z, h };
+      }
+    return this.spawnNear('Khoka', 0);
+  }
 
   /** A free spot near a named place (falls back to the middle of campus). */
   spawnNear(name, seed = 0) {

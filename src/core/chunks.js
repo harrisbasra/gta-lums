@@ -142,9 +142,12 @@ export class Streamer {
   }
 }
 
-/** Quality presets: draw distance (m), shadow distance, shadow map size, pixel-ratio cap. */
+/**
+ * Quality presets: draw distance (m), shadow distance, shadow map size, pixel-ratio cap, fog density
+ * (FogExp2: ~90% faded at the draw distance, so far cells do not pop, but clear up close).
+ */
 export const QUALITY = {
-  low: { draw: 220, shadow: 0, shadowMap: 0, pixelRatio: 0.85, peds: 20, fog: 0.009 },
-  medium: { draw: 330, shadow: 90, shadowMap: 2048, pixelRatio: 1, peds: 40, fog: 0.0062 },
-  high: { draw: 600, shadow: 160, shadowMap: 4096, pixelRatio: 1.75, peds: 70, fog: 0.0034 },
+  low: { draw: 220, shadow: 0, shadowMap: 0, pixelRatio: 0.85, peds: 20, fog: 0.0072 },
+  medium: { draw: 330, shadow: 90, shadowMap: 2048, pixelRatio: 1, peds: 40, fog: 0.0048 },
+  high: { draw: 600, shadow: 160, shadowMap: 4096, pixelRatio: 1.75, peds: 70, fog: 0.0026 },
 };

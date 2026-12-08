@@ -6,8 +6,9 @@
 import { BINDINGS } from '../core/input.js';
 import { CAST } from '../player/character.js';
 import { saveSettings } from '../ui/settings.js';
-import { mapCanvas, mapLabels, collectBlips, drawBlip, drawArrow, whereText, charColor, placeAt, shortName, posOf, SCALE } from '../ui/mapdata.js';
+import { mapCanvas, mapLabels, collectBlips, drawBlip, drawArrow, whereText, placeAt, shortName, posOf, SCALE } from '../ui/mapdata.js';
 import { portrait } from '../ui/portrait.js';
+import { castColor } from './switcher.js';
 
 const TABS = [['map', 'Map'], ['brief', 'Brief'], ['stats', 'Stats'], ['settings', 'Settings'], ['controls', 'Controls'], ['characters', 'Characters'], ['game', 'Game'], ['credits', 'Credits']];
 
@@ -42,16 +43,18 @@ export default class Menu {
     el.className = 'pause';
     el.innerHTML = `
       <header>
-        <div class="logo"><span class="g">GTA</span><span class="l">LUMS</span></div>
+        <div class="ph-title"><div class="logo"><span class="g">GTA</span><span class="l">LUMS</span></div><span class="ph-mode">Story Mode</span></div>
         <div class="who"></div>
       </header>
-      <nav>${TABS.map(([id, n]) => `<button data-tab="${id}">${n}</button>`).join('')}</nav>
+      <nav><span class="keycap navkey" data-d="-1">Q</span>${TABS.map(([id, n]) => `<button data-tab="${id}">${n}</button>`).join('')}<span class="keycap navkey" data-d="1">E</span></nav>
       <main></main>
       <footer></footer>`;
     document.body.appendChild(el);
     el.querySelector('nav').addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (b) this.select(b.dataset.tab);
+      const k = e.target.closest('.navkey');
+      if (k) this.cycle(+k.dataset.d);
     });
     this.who();
     addEventListener('keydown', this.onKey);
@@ -103,6 +106,7 @@ export default class Menu {
   select(tab, silent = false) {
     if (!this.el) return;
     this.tab = tab;
+    this.el.classList.toggle('maptab', tab === 'map'); // the map fills the screen under the header
     for (const b of this.el.querySelectorAll('nav button')) b.classList.toggle('on', b.dataset.tab === tab);
     const main = this.el.querySelector('main');
     main.innerHTML = '';
@@ -113,10 +117,15 @@ export default class Menu {
     if (!silent) this.game.audio?.play('ui-move');
   }
 
+  /** GTA-style header: who you are playing, the time, cash and where you are, with the portrait. */
   who() {
     const g = this.game, p = g.player;
-    this.el.querySelector('.who').innerHTML = `<b style="color:${charColor(p)}">${p.def.name}</b>
-      Rs. ${Math.round(g.cash).toLocaleString('en-US')} · ${g.atmosphere.clock()}<br>${whereText(g.world, p.pos.x, p.pos.z)}`;
+    this.el.querySelector('.who').innerHTML = `<div class="who-txt">
+        <b style="color:${castColor(p.def, g.current)}">${p.def.name}</b>
+        <span>${g.atmosphere.clock()} <i>·</i> <em>Rs. ${Math.round(g.cash).toLocaleString('en-US')}</em></span>
+        <small>${whereText(g.world, p.pos.x, p.pos.z)}</small>
+      </div>
+      <img class="who-pic" src="${portrait(p.def, 128)}" alt="" style="border-color:${castColor(p.def, g.current)}">`;
   }
 
   footer() {
@@ -165,7 +174,7 @@ export default class Menu {
     wrap.innerHTML = `<canvas></canvas>
       <div class="legend">
         <div><i style="background:#fff;border-radius:50%"></i>You</div>
-        ${CAST.map((c) => `<div><i style="background:${charColor({ def: c })};border-radius:50%"></i>${c.name}</div>`).join('')}
+        ${CAST.map((c, i) => (c.locked ? '' : `<div><i style="background:${castColor(c, i)};border-radius:50%"></i>${c.name}</div>`)).join('')}
         <div><i style="background:#d8d8d8"></i>Vehicle</div>
         <div><i style="background:#93e27c;transform:rotate(45deg) scale(.8)"></i>Weapon</div>
         <div><i style="background:#f0c25a;border-radius:50%"></i>Mission</div>
@@ -498,11 +507,18 @@ export default class Menu {
     const g = this.game;
     main.innerHTML = `<div class="tab"><h2>Characters</h2><div class="cards">${g.players.map((p, i) => {
       const d = p.def;
+      if (d.locked) {
+        return `<div class="card charcard locked">
+          <div class="cc-pic"><img src="${portrait(d, 160)}" alt=""><i class="lock"></i></div>
+          <b>Locked</b><div class="tagline">Your own character</div>
+          <p>Sign in with Google to unlock the third student. They take your name.</p>
+        </div>`;
+      }
       const status = i === g.current ? 'You are playing as them' : p.vehicle ? `Driving near ${whereText(g.world, p.pos.x, p.pos.z)}` : `Hanging around ${whereText(g.world, p.pos.x, p.pos.z)}`;
-      return `<div class="card charcard" style="border-top-color:${charColor(p)}">
-        <img src="${portrait(d, 160)}" alt="">
-        <b>${d.name}</b><div class="tagline">${d.tag}</div>
-        <p>${d.blurb}</p>
+      return `<div class="card charcard" style="border-top-color:${castColor(d, i)}">
+        <div class="cc-pic"><img src="${portrait(d, 160)}" alt=""></div>
+        <b style="color:${castColor(d, i)}">${d.name}</b><div class="tagline">${d.tag || ''}</div>
+        <p>${d.blurb || ''}</p>
         <div class="row"><span>Status</span><span>${status}</span></div>
         <div class="row"><span>Health</span><span>${Math.round(p.health)}%</span></div>
         ${i !== g.current && g.switcher ? `<button class="btn" data-sw="${i}">Switch to ${d.name}</button>` : ''}

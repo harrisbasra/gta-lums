@@ -2,7 +2,7 @@
 // arrays, props and the collision world.
 import * as THREE from 'three';
 import { buildGround } from './ground.js';
-import { buildBuildings, columnMesh } from './buildings.js';
+import { buildBuildings, columnMesh, edgeDist } from './buildings.js';
 import { buildTrees } from './trees.js';
 import { buildProps } from './props.js';
 import { CollisionWorld } from '../core/collision.js';
@@ -61,13 +61,20 @@ function solarArrays(data) {
   const mat = new THREE.MeshStandardMaterial({ map: tex.map, roughness: 0.25, metalness: 0.5 });
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x8d9196, roughness: 0.5, metalness: 0.6 });
   const panels = [];
+  const byId = new Map(data.buildings.map((b) => [b.id, b]));
   for (const s of data.solar) {
     const ring = flatToRing(s.pts);
     const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
+    // build-campus.mjs puts every array on a roof; clip it to that roof, 1.1 m inside the parapet
+    // and clear of courtyards, so no panel hangs over the edge
+    const host = byId.get(s.host);
+    if (!host) continue;
+    const outer = flatToRing(host.outer), holes = host.holes.map(flatToRing);
+    const onRoof = (x, z) => pointInRing(x, z, outer) && !holes.some((h) => pointInRing(x, z, h)) && edgeDist(x, z, outer, holes) > 1.1;
     // rows run east-west, panels face south at ~20 degrees (latitude 31 N)
     for (let z = Math.min(...zs) + 1; z < Math.max(...zs) - 0.5; z += 2.4)
       for (let x = Math.min(...xs) + 0.6; x < Math.max(...xs) - 0.5; x += 1.1)
-        if (pointInRing(x, z, ring)) panels.push([x, s.y, z]);
+        if (pointInRing(x, z, ring) && onRoof(x, z)) panels.push([x, s.y, z]);
   }
   const g = new THREE.BoxGeometry(1.0, 0.04, 2.0);
   const im = new THREE.InstancedMesh(g, mat, panels.length);

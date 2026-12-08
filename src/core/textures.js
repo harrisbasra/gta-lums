@@ -81,9 +81,10 @@ export function brickCourses(ctx, bump, x0, y0, w, h, o) {
   }
 }
 
-// 1990s campus brick, sampled from library_01 / academic-block photos (campus-notes.md palette)
+// 1990s campus brick, sampled from library_01 / academic-block photos (campus-notes.md palette),
+// a shade brighter so sunlit walls read warm orange-red on screen rather than brown
 export const BRICK = {
-  colors: ['#844831', '#955238', '#a7552c', '#8e4c33', '#9c5a3c'],
+  colors: ['#94502f', '#a65a38', '#b9612e', '#9c5434', '#ac6440'],
   mortar: '#bdb4a6',
 };
 
@@ -367,7 +368,7 @@ export function plasterTexture(base = '#e6dccb', seed = 5) {
 export function grassTexture(seed = 11) {
   return makeTex(512, 512, (ctx, bump, w, h, rand) => {
     // watered campus lawn, #718239 in ground photos (campus-notes.md)
-    ctx.fillStyle = '#687d36';
+    ctx.fillStyle = '#6f8a38';
     ctx.fillRect(0, 0, w, h);
     // big soft patches (doob grass, worn bits)
     for (let i = 0; i < 70; i++) {
@@ -579,11 +580,11 @@ export function treeAtlas(seed, { hue = 92, sat = 38, light = 30, leaf = 1, skin
   const rand = rng(seed);
   ctx.clearRect(0, 0, 512, 512);
   // crown skin
-  ctx.fillStyle = `hsl(${hue}, 30%, ${17 + skinLight}%)`;
+  ctx.fillStyle = `hsl(${hue}, 36%, ${17 + skinLight}%)`;
   ctx.fillRect(0, 0, 512, 256);
   for (let i = 0; i < 7000; i++) {
     const x = rand() * 512, y = rand() * 256;
-    ctx.fillStyle = `hsl(${hue - 12 + rand() * 30},${28 + rand() * 25}%,${14 + skinLight + rand() * 24}%)`;
+    ctx.fillStyle = `hsl(${hue - 12 + rand() * 30},${30 + rand() * 25}%,${14 + skinLight + rand() * 24}%)`;
     ctx.beginPath();
     ctx.ellipse(x, y, (3 + rand() * 4) * leaf, (1.5 + rand() * 2) * leaf, rand() * 3, 0, 7);
     ctx.fill();
@@ -643,9 +644,9 @@ export function hedgeTexture(seed = 41) {
  * Interlocking concrete pavers in stretcher bond, the default walkway surface (walk2_009, sdsb_01):
  * grey #9e9488 units 20 x 10 cm. One tile = 2 m. bands: optional red paver bands (SDSB promenade).
  */
-export function paverTexture(seed = 51, base = '#9e9488', { band = null } = {}) {
+export function paverTexture(seed = 51, base = '#aa9e8b', { band = null } = {}) {
   return makeTex(256, 256, (ctx, bump, w, h, rand) => {
-    ctx.fillStyle = '#6f675e';
+    ctx.fillStyle = '#857b6e'; // sand-filled joints: dark joints average the paving to a dull grey from a distance
     ctx.fillRect(0, 0, w, h);
     bump.fillStyle = '#303030';
     bump.fillRect(0, 0, w, h);
@@ -735,9 +736,9 @@ export function canvasTexture(w, h, draw, { srgb = true } = {}) {
  * Walkway paving with u running ACROSS the path (0..1) and v along it (one tile = 2 m): buff-grey
  * interlocking pavers with a red paver band at each edge (sdsb_01, walk2_009).
  */
-export function footwayTexture(seed = 54, base = '#a99f90', band = '#9c5038') {
+export function footwayTexture(seed = 54, base = '#b2a693', band = '#a8553a') {
   return makeTex(256, 256, (ctx, bump, w, h, rand) => {
-    ctx.fillStyle = '#6f675e';
+    ctx.fillStyle = '#857b6e';
     ctx.fillRect(0, 0, w, h);
     bump.fillStyle = '#303030';
     bump.fillRect(0, 0, w, h);
