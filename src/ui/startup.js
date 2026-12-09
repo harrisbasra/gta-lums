@@ -28,6 +28,8 @@ const ART_EVERY = 6000; // ms per loading artwork
 const FRONT_ART_EVERY = 11000; // ms per artwork behind the menus
 const TIP_EVERY = 7000;
 const LEGAL_MS = 4200;
+// the cover art opens the game, like a console game tile when you launch it
+const COVER_MS = 3200;
 const MENU_FPS = 30;
 const MENU_PIXELS = 0.75; // pixel ratio cap behind the menu (flyover fallback only)
 const AUTH_WAIT = 8000; // ms to wait for Firebase to say who is signed in before showing the sign-in screen
@@ -147,7 +149,9 @@ export class Startup {
   boot() {
     addEventListener('keydown', this.onInput, true);
     addEventListener('pointerdown', this.onInput, true);
-    this.legalTimer = setTimeout(() => this.endLegal(), LEGAL_MS);
+    this.cover = document.getElementById('cover');
+    this.showCover();
+    this.legalTimer = setTimeout(() => this.endLegal(), (this.cover ? COVER_MS : 0) + LEGAL_MS);
     const $ = (s) => this.loading.querySelector(s);
     this.bar = $('.bar i');
     this.label = $('.label');
@@ -190,9 +194,34 @@ export class Startup {
   input() {
     this.gestured = true;
     this.game?.audio?.unlock?.();
+    if (this.cover && !this.coverGone) return this.endCover(); // first press skips the cover only
     if (this.mode === 'legal') this.endLegal();
     else if (this.mode === 'press') this.toFront();
     else if (this.mode === 'intro') this.skipIntro();
+  }
+
+  /** Full-screen cover art: fades in once loaded, slowly pushes in, then gives way to the legal screen. */
+  showCover() {
+    const el = this.cover;
+    if (!el) return;
+    const img = new Image();
+    const go = () => { if (!this.coverGone) el.classList.add('on'); };
+    img.onload = go;
+    img.onerror = () => this.endCover();
+    img.src = `${import.meta.env.BASE_URL}art/poster.jpg`;
+    el.querySelector('i').style.backgroundImage = `url(${img.src})`;
+    setTimeout(go, 1200); // never wait long for the image
+    this.coverTimer = setTimeout(() => this.endCover(), COVER_MS);
+  }
+  endCover() {
+    if (!this.cover || this.coverGone) return;
+    this.coverGone = true;
+    clearTimeout(this.coverTimer);
+    // the legal screen gets its full time once the cover is gone
+    clearTimeout(this.legalTimer);
+    this.legalTimer = setTimeout(() => this.endLegal(), LEGAL_MS);
+    this.cover.classList.add('done');
+    setTimeout(() => this.cover?.remove(), 900);
   }
 
   endLegal() {

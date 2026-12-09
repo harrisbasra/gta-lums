@@ -14,7 +14,7 @@ Built from real map data, with a real sun, real physics and three made-up studen
 [![Map data: ODbL](https://img.shields.io/badge/map_data-ODbL-7ebc6f.svg)](https://www.openstreetmap.org/copyright)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-f0c25a.svg)](CONTRIBUTING.md)
 
-<img src="docs/poster.jpg" alt="GTA LUMS cover art: a grid of illustrated panels around the logo, showing a student with a pistol outside SSE, another with an RPG, a rider on his bike, a car chase, the Library, the Khoka and the campus from the air" width="720">
+<img src="docs/cover.jpg" alt="GTA LUMS cover art: illustrated panels of Harris with a pistol, Zuri in a kameez and dupatta, a helicopter over the red-brick campus, a drifting car, a CD 70 wheelie, the chai stall, a campus security pickup and SSE, around the GTA LUMS logo" width="900">
 
 <sub>Fan-made. Not affiliated with LUMS or Rockstar Games.</sub>
 
@@ -46,13 +46,11 @@ Built from real map data, with a real sun, real physics and three made-up studen
 
 ## Screenshots
 
-<p align="center"><img src="docs/screenshots/menu.jpg" alt="The main menu over an aerial flyover of campus, with Story Mode open" width="900"></p>
-
 | | |
 |:---:|:---:|
-| <img src="docs/screenshots/foot.jpg" alt="Harris walking past the Academic Block with the minimap and HUD"> | <img src="docs/screenshots/drive.jpg" alt="Driving a Corolla down the campus loop road with the speedometer"> |
-| <img src="docs/screenshots/map.jpg" alt="The pause menu map of campus with a waypoint set"> | <img src="docs/screenshots/wheel.jpg" alt="The weapon wheel open, with the game slowed down behind it"> |
-| <img src="docs/screenshots/library.jpg" alt="The Library, with its stacked round windows and ivy"> | <img src="docs/screenshots/aerial.jpg" alt="The campus from the air in the afternoon haze"> |
+| <img src="docs/screenshots/foot.jpg" alt="Harris on foot by the Library, with the minimap and HUD"> | <img src="docs/screenshots/drive.jpg" alt="Driving a Civic down the campus loop road at 43 km/h"> |
+| <img src="docs/screenshots/heli.jpg" alt="The helicopter hovering over the cricket ground, with altitude and rotor speed on the HUD"> | <img src="docs/screenshots/map.jpg" alt="The pause menu map of campus"> |
+| <img src="docs/screenshots/wheel.jpg" alt="The weapon wheel with the RPG selected"> | <img src="docs/screenshots/menu.jpg" alt="The main menu with the three characters"> |
 
 ## Controls
 
@@ -99,5 +97,5 @@ More: [CONTRIBUTING.md](CONTRIBUTING.md), [docs/ARCHITECTURE.md](docs/ARCHITECTU
 - Code: [MIT](LICENSE).
 - Map data: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/). Everything under `data/` and `public/data/` is a derived database under the ODbL.
 - Tree positions and corrected outlines traced from Esri World Imagery. The imagery itself is not included.
-- People are built from Quaternius's CC0 [Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html) and [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) 1 and 2 (rebuild scripts in `scripts/models/`). The menu font is Oswald (SIL OFL). Every other texture, model and sound is generated in code. Screenshots are rendered from the game.
+- People are built from Quaternius's CC0 [Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html) and [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) 1 and 2 (rebuild scripts in `scripts/models/`). The menu font is Oswald (SIL OFL). Every other texture, model and sound is generated in code. Screenshots are rendered from the game. The cover art was generated with AI (Higgsfield, Nano Banana 2.1) and finished with an original logo.
 - Built with [three.js](https://threejs.org) (MIT), [Rapier](https://rapier.rs) (Apache 2.0), [Vite](https://vite.dev) (MIT) and [Firebase](https://firebase.google.com).
