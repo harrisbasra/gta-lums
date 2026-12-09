@@ -61,10 +61,10 @@ export const HELI_SPECS = {
     mtow: 1451, empty: 742, fuelKg: 150, crewKg: 80, // a pilot and ~2/3 tanks (game load)
     rotor: { R: 5.08, blades: 2, chord: 0.33, rpm: 394, twist: -10, a: 5.73, cd0: 0.010, kappa: 1.15, I: 700, lock: 5, hub: [0, 2.88, 0] },
     tail: { R: 0.825, rpm: 2550, arm: 5.95, hub: [-0.24, 1.62, 5.95], maxT: 1900 }, // max thrust: guess (~3x hover anti-torque)
-    engine: { shp: 420, trans: 317, mcp: 270, tau: 0.35, start: 4 },
+    engine: { shp: 420, trans: 317, mcp: 270, tau: 0.35, start: 3.4 },
     perf: { vneKt: 130, cruiseKt: 115, hogeFt: 8800, higeFt: 12800, rocFpm: 1280 },
     collective: [-2, 15], // blade pitch at 0.75 R, lever down to lever up (deg, approx)
-    cyclic: 11, // max disc tilt from cyclic (deg, approx)
+    cyclic: 15, // max disc tilt from cyclic (deg, approx: the 206's cyclic travel is about +-13-16 deg)
     // equivalent flat-plate drag areas, m^2: front ~10 ft^2 (Prouty's figure for light helicopters,
     // approx), side and top from the projected areas x ~0.8 (guess)
     drag: { front: 0.95, side: 5.5, top: 8 },
@@ -106,6 +106,7 @@ export function prepHeli(s) {
   const k = s.mass / s.inertia.atMass;
   s.I = { x: s.inertia.pitch * k, y: s.inertia.yaw * k, z: s.inertia.roll * k };
   s.hubH = r.hub[1] - s.com[1];
+  s.vne = s.perf.vneKt * KT;
   s.prepped = true;
   return s;
 }
@@ -263,6 +264,8 @@ export class Heli {
   failEngine() {
     if (this.engine === 'dead') return;
     this.engine = 'dead';
+    // the assist does what the pilot must within a second or two: lever down to keep the rotor turning
+    if (this.driver?.def || this.ap) this.lever = Math.min(this.lever, 0.25);
     this.events?.engineOut?.(this);
   }
 
@@ -300,6 +303,7 @@ export class Heli {
     _com.set(c.x, c.y, c.z);
     // attitude and air data (still air: airspeed = ground speed)
     this.lean = Math.asin(clamp(-right.y, -1, 1)); // bank, + right
+    if (fwd.x * fwd.x + fwd.z * fwd.z > 1e-4) this.heading = Math.atan2(-fwd.x, -fwd.z);
     this.pitch = Math.asin(clamp(fwd.y, -1, 1)); // + nose up
     _fh.set(fwd.x, 0, fwd.z);
     if (_fh.lengthSq() < 1e-6) _fh.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
@@ -363,9 +367,11 @@ export class Heli {
     const lam0 = (Vc0 + this.vi) / OR;
     if (Vt0 > 0.5) {
       // longitudinal flapping 2 mu (4/3 theta0 - lambda) / (1 + 1.5 mu^2), tilting away from the wind
-      const a1 = clamp((2 * mu0 * ((4 / 3) * th0 - lam0)) / (1 + 1.5 * mu0 * mu0), -0.12, 0.12);
+      const a1 = clamp((2 * mu0 * ((4 / 3) * th0 - lam0)) / (1 + 1.5 * mu0 * mu0), -0.1, 0.1);
       _n.addScaledVector(_v, -a1 / Vt0);
-    }
+      this.bbF = (a1 * _v.dot(fwd)) / Vt0; // what the assist trims out next step
+      this.bbR = (a1 * _v.dot(right)) / Vt0;
+    } else this.bbF = this.bbR = 0;
     const lag = 16 / (s.rotor.lock * om);
     _w.copy(_av).addScaledVector(up, -_av.dot(up)); // pitch / roll rate
     _p.crossVectors(_w, up).multiplyScalar(-lag); // rotate the disc against the body's rotation
@@ -380,14 +386,14 @@ export class Heli {
     // ground effect: hub height over whatever is below (Cheeseman & Bennett, capped at +25 %)
     const z = this.groundDist ?? 50;
     const geK = (Rr / (4 * Math.max(z, Rr * 0.3))) ** 2;
-    // airspace ceiling: thrust fades from 130 m to 160 m (campus airspace ends at ~150 m)
-    this.ceil = 1 - 0.45 * smooth(130, 160, alt);
+    // airspace ceiling: thrust fades away from 140 m (a game rule: the campus airspace ends at ~150 m)
+    this.ceil = 1 - 0.7 * smooth(140, 175, alt);
     let vi = this.vi, T = this.T, fGE = 1, vrs = 0;
     for (let k = 0; k < 3; k++) {
       fGE = Math.max(0.8, 1 - geK / (1 + (Vt / Math.max(Math.abs(vi), 0.5)) ** 2));
       const lam = (Vc + vi * fGE) / OR;
       let CT = s.k1 * ((th0 / 3) * (1 + 1.5 * mu * mu) + (s.twist / 4) * (1 + mu * mu) - lam / 2);
-      CT = clamp(CT, -0.003, 0.14 * s.sigma); // blade stall at CT / sigma ~0.14
+      CT = clamp(CT, -0.003, (0.14 - 0.25 * mu * mu) * s.sigma); // blade stall at CT / sigma ~0.14, retreating-blade stall at speed
       T = rho * A * OR * OR * CT;
       const vh = Math.sqrt(Math.abs(T) / (2 * rho * A)) || 0.1;
       // Glauert: vi = T / (2 rho A |V'|), with a floor so it stays defined at zero net inflow
@@ -404,6 +410,7 @@ export class Heli {
       vi += (vNew - vi) * 0.6;
     }
     this.vi = vi;
+    this.nY = _n.y; this.VcN = Vc; this.muN = mu; this.fGE = fGE; // for the collective assist
     this.ge = 1 / fGE;
     this.vrs = vrs;
     // vortex ring: rough, unsteady thrust loss (gentle: up to ~20 %)
@@ -441,9 +448,9 @@ export class Heli {
     // ---------------------------------------------------------------- fuselage aerodynamics
     const V = _lv.length();
     if (V > 0.05) {
-      const q = 0.5 * rho * V;
-      const vx = _lv.dot(right), vy = _lv.dot(up), vz = _lv.dot(fwd);
-      _imp.set(0, 0, 0).addScaledVector(right, -q * s.drag.side * vx).addScaledVector(up, -q * s.drag.top * vy).addScaledVector(fwd, -q * s.drag.front * vz).multiplyScalar(dt);
+      // per axis, 0.5 rho f |v_i| v_i (cross-flow drag; the front area is the classic flat-plate figure)
+      const vx = _lv.dot(right), vy = _lv.dot(up), vz = _lv.dot(fwd), h = 0.5 * rho;
+      _imp.set(0, 0, 0).addScaledVector(right, -h * s.drag.side * Math.abs(vx) * vx).addScaledVector(up, -h * s.drag.top * Math.abs(vy) * vy).addScaledVector(fwd, -h * s.drag.front * Math.abs(vz) * vz).multiplyScalar(dt);
       b.applyImpulse(_imp, true);
     }
     this.surface(s.fin, right, rho, dt);
@@ -517,22 +524,35 @@ export class Heli {
       const lx = (ap.look || ap.target).x - t.x, lz = (ap.look || ap.target).z - t.z;
       const want = Math.atan2(-lx, -lz);
       rCmd = clamp(1.4 * wrap(want - this.heading), -0.6, 0.6);
-    } else if (human && this.running) {
+    } else if (human) {
       const sx = clamp(c.roll, -1, 1), sy = clamp(c.pitch, -1, 1);
-      pitchT = -sy * 0.38; // ~22 deg nose down at full forward stick
+      pitchT = -sy * 0.3; // ~17 deg nose down at full forward stick
+      // out of power at speed (or the rotor drooping): ease the nose up rather than sink (assist)
+      const short = this.engine === 'running' && (this.Peng > 0.97 * this.Pavail || this.omega < 0.975 * s.Om0) && this.vs < 0.5;
+      this.pTrim = clamp((this.pTrim || 0) + (short ? 0.12 : -0.2) * dt, 0, 0.25);
+      pitchT = Math.min(0, pitchT + this.pTrim) + Math.max(0, pitchT);
       bankT = sx * 0.6; // ~35 deg of bank
       // stick released at low speed: hold a hover (lean against any drift)
       const free = 1 - Math.min(1, Math.hypot(sx, sy) * 3);
       const lo = free * (1 - smooth(8, 16, gs));
       pitchT += lo * clamp(0.035 * vF, -0.14, 0.14);
       bankT -= lo * clamp(0.035 * vR, -0.14, 0.14);
+      // ...with a slow trim for what that leaves (the tail rotor's push, anything else), and the bank
+      // that cancels the tail rotor's sideways push, fed forward (left skid low, like the real thing)
+      this.trimF = clamp((this.trimF || 0) + lo * 0.02 * vF * dt, -0.08, 0.08);
+      this.trimR = clamp((this.trimR || 0) - lo * 0.02 * vR * dt, -0.08, 0.08);
+      pitchT += lo * this.trimF;
+      bankT += lo * this.trimR - (1 - smooth(10, 22, gs)) * Math.atan(this.Ttr / (m * G0));
       if (c.coll > 0.05) { vsCmd = 7.5 * c.coll; this.hold = null; }
-      else if (c.coll < -0.05) { vsCmd = Math.max(6 * c.coll, -1 - 0.5 * Math.max(0, this.agl)); this.hold = null; } // eases the sink near the ground
+      else if (c.coll < -0.05) { vsCmd = Math.max(6 * c.coll, -0.5 - 0.3 * Math.max(0, this.agl)); this.hold = null; } // eases the sink near the ground
       else {
         // hold the height once the climb or descent has stopped
         if (this.hold == null && Math.abs(this.vs) < 1.2) this.hold = this.body.translation().y;
         vsCmd = this.hold == null ? 0 : clamp(0.8 * (this.hold - this.body.translation().y), -2.5, 2.5);
       }
+      // the campus airspace ends at ~150 m: the assist will not climb through it
+      const y = this.body.translation().y;
+      if (y > 136) vsCmd = Math.min(vsCmd, 0.6 * (148 - y));
       // pedals: yaw rate, plus the turn rate that goes with the bank in forward flight (coordination)
       const coord = smooth(10, 22, gs);
       rCmd = -clamp(c.yaw, -1, 1) * (1.1 - 0.5 * coord) - coord * (G0 * Math.tan(this.lean)) / Math.max(gs, 10);
@@ -542,20 +562,33 @@ export class Heli {
 
     // collective
     const T = Math.max(this.T, 1);
-    const ny = Math.max(0.5, up.y);
+    const ny = Math.max(0.5, this.nY ?? up.y);
     if (this.engine === 'dead' && (human || this.ap)) {
       // autorotation: the lever keeps the rotor in the green unless W pulls it up (the flare)
-      if (c.coll > 0.05) this.lever = Math.min(1, this.lever + 0.9 * dt * c.coll);
-      else if (c.coll < -0.05) this.lever = Math.max(0, this.lever - 1.2 * dt);
-      else this.lever = clamp(this.lever + 2.5 * (this.omega / s.Om0 - 1.02) * dt, 0, 1);
+      if (c.coll > 0.05 || (this.agl < 9 && this.vs < -1.5 && !this.grounded)) {
+        // the flare: W (or, as an assist, the last few metres) spends the rotor's stored energy on
+        // thrust to arrest the sink; rotor speed sags while it lasts
+        const aCmd = clamp(1.6 * (-0.8 - this.vs), -4, 12);
+        const Treq = (m * (G0 + aCmd)) / ny / this.ge;
+        const want = this.leverFor(Treq, rho, this.muN || 0, ((this.VcN || 0) + this.vi * (this.fGE || 1)) / OR, OR);
+        this.lever = clamp(this.lever + clamp(want - this.lever, -2.5 * dt, 2.5 * dt), 0, 1);
+      } else if (c.coll < -0.05) this.lever = Math.max(0, this.lever - 1.2 * dt);
+      else {
+        // ask for about the weight in thrust, more when the rotor runs fast, less when it sags (with
+        // rate damping): steady autorotation settles near 100 % rotor speed
+        const e = this.omega / s.Om0 - 1.01, ed = (this.omega - (this.omPrev ?? this.omega)) / dt / s.Om0;
+        const Treq = ((m * G0) / ny) * clamp(1 + 3 * e + 1.2 * ed, 0.3, 1.5);
+        const want = this.leverFor(Treq, rho, this.muN || 0, ((this.VcN || 0) + this.vi * (this.fGE || 1)) / OR, OR);
+        this.lever = clamp(this.lever + clamp(want - this.lever, -1.5 * dt, 1.5 * dt), 0, 1);
+      }
     } else if (vsCmd != null && this.running) {
       if (this.grounded && vsCmd <= 0.05 && (c.coll <= 0 || !human) && !this.ap) {
         this.lever = Math.max(0, this.lever - 0.8 * dt); // sitting on the skids: lever down
         this.hold = null;
       } else {
         const aCmd = clamp(1.6 * (vsCmd - this.vs), -4, 6);
-        const Treq = (m * (G0 + aCmd)) / ny / Math.max(0.4, this.ge * this.ceil);
-        let want = this.leverFor(Treq, rho, Math.min(this.airspeed / OR, 0.4), (_vh.dot(up) + this.vi) / OR, OR);
+        const Treq = (m * (G0 + aCmd)) / ny / this.ge;
+        let want = this.leverFor(Treq, rho, this.muN || 0, ((this.VcN || 0) + this.vi * (this.fGE || 1)) / OR, OR);
         // keep the rotor speed: no more lever than the engine can turn (a GTA assist; real pilots watch it)
         if (this.omega < 0.97 * s.Om0 && this.engine === 'running') want = Math.min(want, this.lever - 0.6 * dt);
         this.lever += clamp(want - this.lever, -1.2 * dt, 1.2 * dt);
@@ -565,14 +598,21 @@ export class Heli {
       this.lever = Math.max(0, this.lever - 0.5 * dt);
     }
 
+    this.omPrev = this.omega;
     // cyclic: attitude command -> disc tilt for the moment it needs (thrust x hub height)
     const I = s.I;
     const q = _av.dot(right), p = _av.dot(fwd);
     const wp = this.ap ? 2.2 : 2.6, wr = this.ap ? 2.6 : 3.2;
-    const Mp = I.x * (wp * wp * (pitchT - this.pitch) - 2 * 0.95 * wp * q);
-    const Mr = I.z * (wr * wr * (bankT - this.lean) - 2 * 0.95 * wr * p);
+    // PID on attitude; the integral trims out steady moments (the stabiliser's download at speed)
+    const flying = !this.grounded && (human || this.ap);
+    const eP = pitchT - this.pitch, eR = bankT - this.lean;
+    this.iP = flying ? clamp((this.iP || 0) + eP * dt, -0.25, 0.25) : 0;
+    this.iR = flying ? clamp((this.iR || 0) + eR * dt, -0.15, 0.15) : 0;
+    const Mp = I.x * (wp * wp * (eP + 0.6 * this.iP) - 2 * 0.95 * wp * q);
+    const Mr = I.z * (wr * wr * (eR + 0.6 * this.iR) - 2 * 0.95 * wr * p);
     const arm = Math.max(T, 0.25 * m * G0) * s.hubH;
-    let tf = -Mp / arm, tr = Mr / arm;
+    // blowback is trimmed out with cyclic, as a pilot does
+    let tf = -Mp / arm + (this.bbF || 0), tr = Mr / arm + (this.bbR || 0);
     if (this.grounded && this.lever < 0.35) { tf *= 0.3; tr *= 0.3; } // light on the skids
     const tm = s.tiltMax;
     this.tilt.f += clamp(clamp(tf, -tm, tm) - this.tilt.f, -2 * dt, 2 * dt);
@@ -667,7 +707,7 @@ export class Heli {
     const ray = this.sray || (this.sray = new this.physics.R.Ray({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }));
     ray.origin.x = _hub.x + up.x * 0.08; ray.origin.y = _hub.y + up.y * 0.08; ray.origin.z = _hub.z + up.z * 0.08;
     const barrier = this.ctx.barrier;
-    const pred = barrier ? (col) => !barrier.has(col.handle) : undefined;
+    const pred = barrier ? (this.strikePred ||= (col) => !barrier.has(col.handle)) : undefined;
     this.strikeN = (this.strikeN || 0) + 1;
     for (let i = 0; i < 4; i++) {
       const a = ((this.strikeN * 0.37 + i / 4) % 1) * Math.PI * 2;

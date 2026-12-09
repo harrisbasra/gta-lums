@@ -200,6 +200,8 @@ export default class Wanted {
       }
     }
 
+    // five stars: the security helicopter joins in (it leaves on its own when the level drops)
+    game.vehicles?.securityHeli?.want?.(this.level >= 5);
     if (this.level === 0) {
       this.cleanup(game, dt);
       return;

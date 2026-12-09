@@ -42,6 +42,7 @@ export default class Cheats {
       { code: 'CD70', alias: ['SEVENTY'], what: 'Spawn a Hondu SD 70', run: car('cd70') },
       { code: 'BIKERBOY', alias: ['YBR'], what: 'Spawn a Yamahaa YBX 125', run: car('ybr125') },
       { code: 'GOLFCART', alias: ['CART'], what: 'Spawn a campus kart', run: car('cart') },
+      { code: 'CHOPPER', alias: ['HELI'], what: 'Spawn a Belle 206 JetRunner helicopter', run: () => this.spawnHeli() },
       // weapons and health
       { code: 'ARMSRACE', alias: ['TOOLUP'], what: 'Every weapon, full ammo', run: () => this.allWeapons() },
       { code: 'BAZOOKA', alias: ['RPG'], what: 'Rocket launcher with a full bag of rockets', run: () => this.rpg() },
@@ -211,6 +212,24 @@ export default class Cheats {
     if (v) v.airControl = this.on.fly ? 3 : 0;
   }
 
+  /** A helicopter on the nearest clear patch ahead (a 10 m rotor needs room: no walls or trees within ~8 m). */
+  spawnHeli() {
+    const g = this.game, V = g.vehicles;
+    if (!V) return;
+    const p = g.player, a = this.ahead(p.vehicle ? 16 : 13);
+    const clear = (x, z) => !(V.treesNear?.(x, z, 9) || []).some((t) => Math.hypot(t.x - x, t.z - z) < t.r + 6);
+    let s = null;
+    for (let rr = 0; rr < 90 && !s; rr += 3) {
+      for (let k = 0; k < (rr ? 16 : 1); k++) {
+        const ang = (k / 16) * Math.PI * 2, x = a.x + Math.cos(ang) * rr, z = a.z + Math.sin(ang) * rr;
+        const w = g.world;
+        if (w.inCampus(x, z) && !w.collision.inside(x, 1, z) && !w.collision.resolve(x, z, 7).hit && clear(x, z) && (V.edgeOf?.(x, z, {}).dist ?? 99) > 12) { s = { x, z }; break; }
+      }
+    }
+    if (!s) { g.notify?.('No room for a helicopter here. Try an open lawn or the cricket ground.', 3000); return; }
+    V.spawn('heli', s.x, s.z, a.h, { parked: true });
+  }
+
   allWeapons() {
     const W = this.game.weapons;
     if (!W) return;
@@ -343,7 +362,7 @@ export default class Cheats {
   lift() {
     if (!this.on.fly) return;
     const v = this.game.player.vehicle;
-    if (!v?.body || v.bike || v.dead) return;
+    if (!v?.body || v.bike || v.dead || v.heli) return;
     const b = v.body, lv = b.linvel();
     const sp = Math.hypot(lv.x, lv.z);
     if (sp < 8) return;

@@ -1,6 +1,7 @@
 // Sound: everything is synthesised with WebAudio at run time (no audio files).
 //   play(name, {pos, volume, pitch})  one-shots, 3D-panned relative to the camera when pos is given
-//   engine({bike, follow})            -> {set(rpm, load, speed), stop()} for vehicles
+//   engine({bike, heli, follow})      -> {set(rpm, load, speed), stop()} for vehicles (heli: rpm is
+//                                        the rotor speed as a fraction of 100 %, load the engine power)
 //   loop('siren', {follow})           -> {stop()} a looping siren
 //   ambient bed (traffic hum, birds, crows, crickets, horns, rickshaws, azaan at prayer times),
 //   footsteps, wind at speed, and a car radio with procedurally generated stations.
@@ -218,6 +219,7 @@ export default class Audio {
         stop: () => { stopped = true; real?.stop(); },
       };
     }
+    if (opts.heli) return this.heliEngine(opts);
     const { bike = false, follow = null } = opts;
     const ctx = this.ctx, t = ctx.currentTime;
     const out = ctx.createGain();
@@ -298,6 +300,89 @@ export default class Audio {
       },
     };
     h.set(900, 0, 0);
+    this.engines.add(h);
+    return h;
+  }
+
+  /**
+   * Helicopter: rotor thump (low noise, amplitude-modulated at the blade-passage frequency: 2 blades x
+   * 394 rpm / 60 = 13.1 Hz at 100 %), blade slap (band-passed noise, sharper pulses, louder with
+   * power), the turbine's whine (Allison 250 compressor tone, scaled down into a pleasant range) and
+   * the tail rotor's buzz (2 blades x ~2,550 rpm / 60 = 85 Hz).
+   */
+  heliEngine({ follow = null } = {}) {
+    const ctx = this.ctx, t = ctx.currentTime;
+    const out = ctx.createGain();
+    out.gain.value = 0;
+    out.gain.setTargetAtTime(follow ? 0.9 : 0.5, t, 0.3);
+    let pan = null;
+    if (follow) {
+      pan = this.panner(follow.position || follow);
+      pan.refDistance = 12; // a helicopter carries
+      out.connect(pan).connect(this.sfx);
+    } else out.connect(this.sfx);
+    const src = (buf) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; return s; };
+    // thump
+    const nb = src(this.brown), lp = this.filt('lowpass', 220, 0.8), am = ctx.createGain();
+    am.gain.value = 0.4;
+    const lfo = ctx.createOscillator(), depth = ctx.createGain();
+    lfo.frequency.value = 13.1;
+    depth.gain.value = 0.4;
+    lfo.connect(depth).connect(am.gain);
+    nb.connect(lp).connect(am).connect(out);
+    // slap: the same pulse, squared up, on mid-band noise
+    const nw = src(this.white), bp = this.filt('bandpass', 520, 1.4), sg = ctx.createGain();
+    sg.gain.value = 0;
+    const lfo2 = ctx.createOscillator(), d2 = ctx.createGain(), shaper = ctx.createWaveShaper();
+    lfo2.type = 'sine';
+    lfo2.frequency.value = 13.1;
+    const curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) { const x = (i / 255) * 2 - 1; curve[i] = Math.max(0, x) ** 6; }
+    shaper.curve = curve;
+    d2.gain.value = 0; // pure pulses: the shaped LFO is the whole gain
+    lfo2.connect(shaper).connect(d2.gain);
+    nw.connect(bp).connect(d2).connect(sg).connect(out);
+    // turbine whine and tail rotor buzz
+    const wh = ctx.createOscillator(), wg = ctx.createGain();
+    wh.type = 'triangle';
+    wh.frequency.value = 900;
+    wg.gain.value = 0;
+    wh.connect(wg).connect(out);
+    const tr = ctx.createOscillator(), tl = this.filt('lowpass', 350), tg = ctx.createGain();
+    tr.type = 'sawtooth';
+    tr.frequency.value = 85;
+    tg.gain.value = 0;
+    tr.connect(tl).connect(tg).connect(out);
+    const srcs = [nb, nw, lfo, lfo2, wh, tr];
+    for (const s of srcs) s.start();
+    const h = {
+      follow,
+      pan,
+      set: (rpm = 0, load = 0, speed = 0) => {
+        const now = ctx.currentTime, k = 0.08;
+        const f = Math.max(0, rpm), L = Math.max(0, Math.min(1.2, load));
+        lfo.frequency.setTargetAtTime(Math.max(0.5, 13.1 * f), now, k);
+        lfo2.frequency.setTargetAtTime(Math.max(0.5, 13.1 * f), now, k);
+        am.gain.setTargetAtTime(0.15 + 0.35 * Math.min(1, f), now, k);
+        depth.gain.setTargetAtTime(0.4 * Math.min(1, f), now, k);
+        lp.frequency.setTargetAtTime(120 + 160 * f + 120 * L, now, k);
+        sg.gain.setTargetAtTime(0.9 * Math.min(1, f) * (0.3 + L), now, k);
+        bp.frequency.setTargetAtTime(380 + 300 * L + speed * 2, now, k);
+        // the gas generator runs whenever the engine does; the whine follows it more than the rotor
+        wh.frequency.setTargetAtTime(500 + 650 * Math.min(1.1, f) + 250 * L, now, k);
+        wg.gain.setTargetAtTime(0.035 * Math.min(1, f * 1.5), now, k);
+        tr.frequency.setTargetAtTime(Math.max(5, 85 * f), now, k);
+        tg.gain.setTargetAtTime(0.06 * Math.min(1, f) * (0.5 + L), now, k);
+      },
+      stop: () => {
+        const now = ctx.currentTime;
+        out.gain.setTargetAtTime(0, now, 0.15);
+        for (const s of srcs) s.stop(now + 0.8);
+        setTimeout(() => { out.disconnect(); pan?.disconnect(); }, 1000);
+        this.engines.delete(h);
+      },
+    };
+    h.set(0, 0, 0);
     this.engines.add(h);
     return h;
   }
@@ -682,6 +767,12 @@ const SOUNDS = {
     g.connect(o);
     n.connect(bp).connect(g);
     return 0.8;
+  },
+  // low rotor rpm horn: a steady ~0.4 s tone, repeated while the warning lasts
+  lowrpm: (a, o, t, p) => {
+    const s = a.osc('square', 760 * p, t, 0.4);
+    s.connect(a.filt('lowpass', 2000)).connect(a.env(t, 0.25, 0.01, 0.38, o));
+    return 0.45;
   },
   'ui-move': (a, o, t, p) => { blip(a, o, t, 1200 * p, 0.04, 0.15, 'triangle'); return 0.1; },
   'ui-select': (a, o, t, p) => {

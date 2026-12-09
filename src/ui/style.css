@@ -78,6 +78,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
 .speedo .v { font-size: 48px; }
 .speedo .u { font-size: 16px; opacity: .8; margin-left: 4px; }
 .speedo .n { font-size: 18px; opacity: .85; font-family: var(--body); font-weight: 700; letter-spacing: 1px; }
+.speedo.warn .n { color: #ff5b48; opacity: 1; }
 .fps { position: absolute; right: 8px; bottom: 6px; font: 12px monospace; opacity: .7; }
 .vignette { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 180px rgba(160, 0, 0, 0); transition: box-shadow .3s; }
 .vignette.hurt { box-shadow: inset 0 0 180px rgba(160, 0, 0, .65); }

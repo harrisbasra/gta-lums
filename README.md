@@ -29,6 +29,7 @@ Built from real map data, with a real sun, real physics and three made-up studen
 - **Physics you can feel.** Rapier rigid bodies at 120 Hz.
   - **Cars:** raycast suspension, a Pacejka tyre model, torque curves and gearboxes from published specs of cars you'll see in Lahore. A Mehran-alike, Corolla, Civic, Hilux, CD 70 and rickshaw do 0–100 km/h and top speed close to the real figures.
   - **Bikes** lean into corners.
+  - **A helicopter** on the cricket ground, flown on a Bell 206-class rotor model with ground effect and autorotation, plus an auto-level assist so it flies like GTA.
   - **People** ragdoll when hit.
 - **The GTA things.**
   - weapons from a cricket bat to an RPG, with a weapon wheel;

@@ -4,6 +4,8 @@
 //
 // API: list, nearest(pos, maxDist), spawn(specId, x, z, heading, opts) | spawn(specId, opts) |
 // spawn({x, z, heading, kind|spec, ...}), enter(player, vehicle), exit(player, forced).
+// Helicopters (spec 'heli', src/vehicles/heli.js) go through the same API; the helipad is on the
+// cricket ground's outfield, and the security helicopter (5 stars) is flown by heli-ai.js.
 import * as THREE from 'three';
 import { DT, G, groups } from '../core/physics.js';
 import { pointInRing, flatToRing } from '../core/geom.js';
@@ -12,6 +14,9 @@ import { SPECS, PAINT, BIKE_PAINT, pickWeighted, lahorePlate } from '../vehicles
 import { buildModel, deformAt, vehicleMaterials } from '../vehicles/models.js';
 import { Vehicle } from '../vehicles/vehicle.js';
 import { SurfaceMap } from '../vehicles/surface.js';
+import { Heli, HELI_SPECS } from '../vehicles/heli.js';
+import { buildHeliModel } from '../vehicles/heli-model.js';
+import { SecurityHeli, buildHelipad, helipadSpot } from '../vehicles/heli-ai.js';
 import { RoadGraph, TrafficDriver } from '../vehicles/traffic.js';
 
 // budget per quality setting (the owner's laptop runs hot: sleeping bodies cost nothing per step)
@@ -35,6 +40,7 @@ const DRIVER_LOOKS = [
   { shirt: '#f1f1ee', pants: '#1f2330', bag: null },
   { shirt: '#6a2b34', pants: '#262a35', hairStyle: 'long', dupatta: '#d9b26a', bag: null, height: 1.64, build: 0.9 },
 ];
+const HELI_IDS = new Set(['heli', 'helicopter', 'chopper', 'jetrunner']);
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion();
 const clamp = THREE.MathUtils.clamp;
 
@@ -48,6 +54,8 @@ export default class Vehicles {
     this.trans = null; // enter/exit animation in progress
     this.debris = [];
     this.engines = new Map(); // vehicle -> audio handle
+    this.spinDown = []; // helicopters whistling down after shutdown
+    this.hintT = 0;
   }
 
   get quality() { return (typeof window !== 'undefined' && window.__lumsQuality) || this.game.settings?.quality || 'medium'; }
@@ -72,6 +80,22 @@ export default class Vehicles {
     game.scene.add(this.lamp, this.lamp.target);
     vehicleMaterials();
     this.spawnFleet();
+    // helicopters: their own context (campus edge, tree crowns, the invisible barrier to ignore)
+    this.hctx = { physics: game.physics, barrier: game.physics.barrier, trees: (x, z, r) => this.treesNear(x, z, r) };
+    this.heliEvents = {
+      damage: (v, amount, info) => this.onDamage(v, amount, info),
+      explode: (v, info) => this.onExplode(v, info),
+      touchdown: (v, sink) => this.heliTouchdown(v, sink),
+      rotorStrike: (v, pt) => this.heliStrike(v, pt),
+      engineOut: (v) => { if (v.driver === game.player) game.notify?.('<b>Engine failure.</b> The rotor is freewheeling: keep some forward speed and hold <kbd>W</kbd> to flare just before the ground.', 7000); },
+    };
+    this.securityHeli = new SecurityHeli(this);
+    const pad = helipadSpot(game.world);
+    if (pad) {
+      game.scene.add(buildHelipad(pad));
+      this.pad = pad;
+      this.spawn('heli', pad.x, pad.z, pad.h, { parked: true, owner: 'everyone' }); // the helipad heli is free to fly: not theft
+    }
   }
 
   // =================================================================== spawning
@@ -81,6 +105,7 @@ export default class Vehicles {
     if (a && typeof a === 'object') { opts = { ...a }; id = a.spec || a.specId || a.kind || 'car'; }
     else if (b && typeof b === 'object') { opts = { ...b }; id = a; }
     else { opts = { ...(e || {}), x: b, z: c, heading: d }; id = a; }
+    if (HELI_IDS.has(id) || opts.heli) return this.spawnHeli(opts);
     if (opts.police && !SPECS[id]) id = 'hilux';
     if (!SPECS[id]) id = (ALIAS[id] || ALIAS.car)();
     const spec = SPECS[id];
@@ -100,6 +125,22 @@ export default class Vehicles {
     this.list.push(v);
     if (opts.police) this.addSirenBar(v, opts.siren);
     if (opts.siren) this.siren(v, true);
+    return v;
+  }
+
+  /** A helicopter (civil scheme, or the security one with opts.security / opts.police). opts.flying: height. */
+  spawnHeli(opts) {
+    const sec = !!(opts.security || opts.police);
+    const model = buildHeliModel({ livery: sec ? 'security' : 'civil' });
+    const v = new Heli(this.hctx, 'jetrunner', HELI_SPECS.jetrunner, model, opts.x ?? 0, opts.z ?? 0, opts.heading ?? 0, { y: opts.y || 0, owner: opts.owner, flying: opts.flying });
+    v.events = this.heliEvents;
+    v.sys = this;
+    v.mission = !!opts.mission;
+    v.police = !!opts.police;
+    v.security = sec;
+    this.prepareModel(v);
+    this.game.scene.add(v.obj);
+    this.list.push(v);
     return v;
   }
 
@@ -352,7 +393,7 @@ export default class Vehicles {
     v.ctl.x = 0; v.ctl.y = 0; v.ctl.handbrake = false;
     v.setRider(true);
     v.body.wakeUp();
-    if (v.owner !== player.def?.id) {
+    if (v.owner !== player.def?.id && v.owner !== 'everyone') {
       v.stolenBy ||= new Set();
       if (!v.stolenBy.has(player)) {
         v.stolenBy.add(player);
@@ -469,7 +510,7 @@ export default class Vehicles {
       else {
         let best = null, bd = ENTER_DIST;
         for (const v of this.list) {
-          if (v.dead || Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z) > 8) continue;
+          if (v.dead || v.ap || Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z) > 8) continue;
           const dd = this.doorWorld(v, _w).distanceTo(_v.set(p.pos.x, v.pos.y, p.pos.z));
           const dc = Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z) - v.spec.dims.width / 2;
           const d = Math.min(dd, dc + 0.8);
@@ -480,7 +521,8 @@ export default class Vehicles {
     }
     // driving input
     const v = p.vehicle;
-    if (v && !this.trans) {
+    if (v?.heli && !this.trans) this.heliInput(v, playing && !v.dead ? input : null, dt);
+    else if (v && !this.trans) {
       if (playing && !v.dead) {
         const m = input.move();
         v.ctl.x = m.x;
@@ -499,10 +541,12 @@ export default class Vehicles {
     for (const veh of this.list) {
       if (veh.impact > 0) this.processImpact(veh);
       if (veh.dead) continue;
+      if (veh.heli && (veh.omega > 0.5 || veh.driver || veh.ap)) this.heliFrame(veh, dt);
       if (veh.health < 250) this.burn(veh, dt);
       if (veh.bike && veh.driver?.def && (Math.abs(veh.lean) > 1.05 || Math.abs(veh.pitch) > 0.95) && Math.abs(veh.speed) > 1.2) this.throwRider(veh);
     }
     this.cleanDebris(dt);
+    this.securityHeli.frame(dt);
   }
 
   honk(v) {
@@ -544,7 +588,8 @@ export default class Vehicles {
       const distCam = v.pos.distanceTo(cam);
       if (!sleeping && distCam < 120) this.extrapolate(v, game.physics.acc || 0);
       // visuals: wheels, steering, suspension, lights, door
-      if (!sleeping || v.visualDirty || v.driver) this.updateVisual(v, dt, night);
+      if (v.heli) { if (!sleeping || v.visualDirty || v.driver) v.updateVisual(dt, night, this.flash); }
+      else if (!sleeping || v.visualDirty || v.driver) this.updateVisual(v, dt, night);
       v.visualDirty = !sleeping;
       const shadows = distCam < SHADOW_DIST;
       if (v.shadowOn !== shadows) { v.shadowOn = shadows; for (const m of v.model.shadow) m.castShadow = shadows; }
@@ -555,11 +600,12 @@ export default class Vehicles {
     const v = p.vehicle;
     if (v && (!this.trans || this.trans.seated)) {
       p.char.animate(dt, { driving: true });
+      if (v.heli) { this.heliCockpit(v, dt); this.engineSound(v); }
       game.stats.distanceDriven += Math.hypot(v.pos.x - v.lastPos.x, v.pos.z - v.lastPos.z);
       p.pos.set(v.pos.x, Math.max(0, v.pos.y), v.pos.z);
       p.heading = v.heading;
       p.speed = 0;
-      this.engineSound(v);
+      if (!v.heli) this.engineSound(v);
       // skid sound
       v.skidT = (v.skidT || 0) - dt;
       if (v.skid > 0.25 && Math.abs(v.speed) > 3 && v.skidT <= 0) { v.skidT = 0.25; game.audio?.play?.('skid', { pos: v.pos, volume: Math.min(1, v.skid) }); }
@@ -567,6 +613,8 @@ export default class Vehicles {
     for (const veh of this.list) veh.lastPos.copy(veh.pos);
     this.updateLamp(v, night);
     this.trafficEngines();
+    this.spinDowns();
+    this.securityHeli.lateFrame(dt, night);
   }
 
   /**
@@ -638,7 +686,15 @@ export default class Vehicles {
 
   updateLamp(v, night) {
     const L = this.lamp;
-    if (v && !v.dead && !v.lightsBroken.head && night > 0.2) {
+    if (v?.heli && !v.dead && night > 0.2) {
+      // the helicopter's searchlight under the nose, aimed ahead and down
+      if (L.parent !== v.obj) { v.obj.add(L, L.target); }
+      L.position.copy(v.model.searchLocal);
+      L.target.position.set(0, -40, -45);
+      L.distance = 140;
+      L.intensity = 400 * night;
+    } else if (v && !v.dead && !v.lightsBroken.head && night > 0.2) {
+      L.distance = 55;
       if (L.parent !== v.obj) { v.obj.add(L, L.target); }
       L.position.set(0, 0.75, v.model.headZ - 0.1);
       L.target.position.set(0, 0, v.model.headZ - 25);
@@ -651,17 +707,32 @@ export default class Vehicles {
 
   // =================================================================== sound
   startEngine(v) {
+    if (v.heli) v.startEngine();
     if (this.engines.has(v)) return;
-    const h = this.game.audio?.engine?.({ bike: v.bike });
+    const h = this.game.audio?.engine?.({ bike: v.bike, heli: !!v.heli });
     if (h) this.engines.set(v, h);
   }
   stopEngine(v) {
+    if (v.heli && v.driver !== this.game.player) {
+      v.stopEngine();
+      // a helicopter keeps whistling down after shutdown: keep its sound, panned, until the rotor stops
+      const h0 = this.engines.get(v);
+      if (h0 && v.omega > 2) { this.engines.delete(v); this.spinDown.push({ v, h: h0 }); return; }
+    }
     const h = this.engines.get(v);
     if (h) { h.stop?.(); this.engines.delete(v); }
   }
   engineSound(v) {
     const h = this.engines.get(v);
     h?.set?.(v.rpm, v.load, Math.abs(v.speed));
+  }
+  /** Rotors winding down after their pilot got out (sound only). */
+  spinDowns() {
+    for (let i = this.spinDown.length - 1; i >= 0; i--) {
+      const { v, h } = this.spinDown[i];
+      if (v.driver === this.game.player || v.omega < 2 || v.dead || !v.body) { h.stop?.(); this.spinDown.splice(i, 1); continue; }
+      h.set?.(v.rpm, v.load, 0);
+    }
   }
   trafficEngines() {
     // the two nearest traffic cars within 40 m get a panned engine
@@ -678,6 +749,161 @@ export default class Vehicles {
     }
   }
 
+  // =================================================================== helicopters
+  /**
+   * Flying controls (raw keys, so they do not depend on the on-foot bindings):
+   *   W / S collective (climb / descend; released = hold the height), A / D pedals (yaw),
+   *   arrows or I J K L cyclic, or the mouse as a spring-centred stick (hold the right button to
+   *   look around instead); gamepad: left stick cyclic, triggers collective, bumpers pedals.
+   */
+  heliInput(v, input, dt) {
+    const c = v.ctl;
+    if (!input) { c.roll = c.pitch = c.coll = c.yaw = 0; v.mouse = null; return; }
+    const k = (code) => (input.down.has(code) ? 1 : 0);
+    const kr = k('ArrowRight') + k('KeyL') - k('ArrowLeft') - k('KeyJ');
+    const kp = k('ArrowUp') + k('KeyI') - k('ArrowDown') - k('KeyK');
+    // keys ramp like a hand moving a stick (~0.25 s to full)
+    v.keyStick ||= { x: 0, y: 0 };
+    const ks = v.keyStick, r = 4 * dt;
+    ks.x += clamp(kr - ks.x, -r, r);
+    ks.y += clamp(kp - ks.y, -r, r);
+    // mouse: movement deflects the stick, which springs back to centre in about half a second
+    v.mouse ||= { x: 0, y: 0 };
+    const ms = v.mouse;
+    if (!input.aim()) {
+      const inv = this.game.settings?.invertY ? -1 : 1;
+      ms.x = clamp(ms.x + input.mouse.dx * 0.006, -1, 1);
+      ms.y = clamp(ms.y - input.mouse.dy * 0.006 * inv, -1, 1);
+    }
+    const decay = Math.exp(-3.5 * dt);
+    ms.x *= decay; ms.y *= decay;
+    let px = 0, py = 0, coll = 0, yaw = 0;
+    const pad = input.pad;
+    if (pad) {
+      const [ax, ay] = [pad.axes[0] || 0, pad.axes[1] || 0];
+      if (Math.hypot(ax, ay) > 0.15) { px = ax; py = -ay; }
+      coll = (pad.buttons[7]?.value || 0) - (pad.buttons[6]?.value || 0);
+      yaw = (pad.buttons[5]?.pressed ? 1 : 0) - (pad.buttons[4]?.pressed ? 1 : 0);
+    }
+    c.roll = clamp(ks.x + ms.x + px, -1, 1);
+    c.pitch = clamp(ks.y + ms.y + py, -1, 1);
+    c.coll = clamp(k('KeyW') - k('KeyS') + coll, -1, 1);
+    c.yaw = clamp(k('KeyD') - k('KeyA') + yaw, -1, 1);
+  }
+
+  /** Per frame for a flying helicopter: distance to the campus edge, warnings. */
+  heliFrame(v, dt) {
+    const game = this.game;
+    v.edge = this.edgeOf(v.pos.x, v.pos.z, v.edge || {});
+    if (v.driver !== game.player) return;
+    this.hintT -= dt;
+    if (v.pushed > 0 && this.hintT <= 0) {
+      this.hintT = 4;
+      game.notify?.("<b>You can't leave campus.</b> The LUMS airspace ends at the boundary wall.", 2600);
+    } else if (v.pos.y > 140 && v.ctl.coll > 0 && this.hintT <= 0) {
+      this.hintT = 6;
+      game.notify?.("<b>You can't climb any higher.</b> The campus airspace ends at about 150 m.", 2600);
+    }
+    // low rotor rpm horn (the real one sounds below ~95 %)
+    v.hornT = (v.hornT || 0) - dt;
+    if (v.rpmWarn && v.hornT <= 0) { v.hornT = 0.5; game.audio?.play?.('lowrpm', { volume: 0.45 }); }
+  }
+
+  /** In the seat: the warning flags the HUD reads. */
+  heliCockpit(v) {
+    v.rpmWarn = !v.dead && (v.engine === 'running' || v.engine === 'dead') && !v.grounded && (v.rpm < 0.9 || v.rpm > 1.08);
+  }
+
+  /** Distance (m, + inside) and outward normal from a point to the campus outline. */
+  edgeOf(x, z, out) {
+    const ring = this.game.world.campusRing;
+    let best = Infinity, bx = 0, bz = 0;
+    for (let i = 0, n = ring.length; i < n; i++) {
+      const [ax, az] = ring[i], [cx, cz] = ring[(i + 1) % n];
+      const dx = cx - ax, dz = cz - az, L2 = dx * dx + dz * dz || 1;
+      const t = clamp(((x - ax) * dx + (z - az) * dz) / L2, 0, 1);
+      const px = ax + dx * t, pz = az + dz * t, d = (px - x) ** 2 + (pz - z) ** 2;
+      if (d < best) { best = d; bx = px; bz = pz; }
+    }
+    const d = Math.sqrt(best) || 1e-3, inside = this.game.world.inCampus(x, z);
+    out.dist = inside ? d : -d;
+    out.nx = ((bx - x) / d) * (inside ? 1 : -1);
+    out.nz = ((bz - z) / d) * (inside ? 1 : -1);
+    return out;
+  }
+
+  /** Tree crowns near a point (for rotor strikes): [{x, z, y (crown centre), h (half height), r}]. */
+  treesNear(x, z, r) {
+    if (!this.treeGrid) {
+      // same crown sizing as world/trees.js (traced radius x 0.7, 1.6-4.8 m), crown centre ~1.85 R up
+      const T = this.game.world.data.trees || [];
+      this.treeGrid = new Map();
+      for (let i = 0; i < T.length; i += 3) {
+        const R = clamp(T[i + 2] * 0.7, 1.6, 4.8);
+        const key = `${Math.floor(T[i] / 20)},${Math.floor(T[i + 1] / 20)}`;
+        if (!this.treeGrid.has(key)) this.treeGrid.set(key, []);
+        this.treeGrid.get(key).push({ x: T[i], z: T[i + 1], y: 1.85 * R, h: 0.85 * R, r: R });
+      }
+      this.treeOut = [];
+    }
+    const out = this.treeOut;
+    out.length = 0;
+    const x0 = Math.floor((x - r) / 20), x1 = Math.floor((x + r) / 20), z0 = Math.floor((z - r) / 20), z1 = Math.floor((z + r) / 20);
+    for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const c = this.treeGrid.get(`${i},${j}`); if (c) out.push(...c); }
+    return out;
+  }
+
+  /** Skids meet the ground: past the gear's limit sink rate (~2.6 m/s) it costs damage. */
+  heliTouchdown(v, sink) {
+    const game = this.game, lim = v.spec.limitSink;
+    if (sink > 1.2) game.audio?.play?.('door', { pos: v.pos, volume: Math.min(1, sink / 4), pitch: 0.6 });
+    if (sink <= lim) return;
+    const mine = v.driver === game.player;
+    game.audio?.play?.('crash', { pos: v.pos, volume: Math.min(1, sink / 8) });
+    if (mine) {
+      game.cam.shake = Math.max(game.cam.shake || 0, Math.min(0.7, sink * 0.07));
+      if (sink > 6) game.player.hurt(Math.round((sink - 6) * 8));
+      game.notify?.(sink > 6 ? '<b>Crash landing.</b>' : '<b>Hard landing.</b> Ease off <kbd>S</kbd> near the ground.', 2500);
+    }
+    // the skid gear yields past the limit; much past it the airframe goes (a guess at the curve)
+    v.damage(sink > 8 ? 1200 : 70 * (sink - lim) ** 2, { kind: 'vehicle', point: v.pos.clone() });
+  }
+
+  heliStrike(v, pt) {
+    const game = this.game;
+    game.audio?.play?.('crash', { pos: pt, volume: 1 });
+    game.audio?.play?.('ricochet', { pos: pt, volume: 0.8, pitch: 0.6 });
+    for (let i = 0; i < 3; i++) game.effects?.impact?.(pt, _w.set(0, 1, 0), 'metal', { decal: false });
+    if (v.driver === game.player) game.cam.shake = Math.max(game.cam.shake || 0, 0.8);
+  }
+
+  heliExplode(v, info) {
+    const game = this.game, m = v.model;
+    const pos = v.pos.clone().setY(v.pos.y + 1.2);
+    game.stats.explosions = (game.stats.explosions || 0) + 1;
+    v.fire?.stop?.();
+    v.fire = game.effects?.fire?.(v.obj, 25, { size: 1.2, radius: 1.3, dps: 10 }) || null;
+    for (const pl of game.players) if (pl.vehicle === v) { this.exit(pl, true); pl.hurt(250); }
+    v.driver = null;
+    // ~280 l of Jet A: a big fireball (power ~2.5 grenades, approx)
+    if (game.effects?.explosion) game.effects.explosion(pos, 2.5, { attacker: info.attacker || v.lastAttacker });
+    else game.audio?.play?.('explosion', { pos, volume: 1 });
+    v.body.wakeUp();
+    const M = v.mass;
+    v.body.applyImpulseAtPoint({ x: (Math.random() - 0.5) * M, y: M * 3, z: (Math.random() - 0.5) * M }, { x: pos.x + (Math.random() - 0.5), y: pos.y, z: pos.z + (Math.random() - 0.5) }, true);
+    const ch = vehicleMaterials().charred;
+    m.body.material = ch;
+    m.rotor.material = ch;
+    m.tailRotor.material = ch;
+    m.glassMesh.visible = false;
+    m.disc.visible = false;
+    m.setLights(false, false, false, 0);
+    this.stopEngine(v);
+    this.engines.get(v)?.stop?.();
+    this.engines.delete(v);
+    v.wreckT = 0;
+  }
+
   // =================================================================== damage
   onContact(e) {
     const P = this.game.physics;
@@ -685,7 +911,7 @@ export default class Vehicles {
     const F = e.totalForceMagnitude();
     for (const [h, other] of [[h1, h2], [h2, h1]]) {
       const v = P.colliderOwner.get(h);
-      if (!(v instanceof Vehicle) || !v.body) continue;
+      if (!(v instanceof Vehicle || v?.heli) || !v.body) continue;
       const dv = (F * DT) / v.mass; // delta-v this step from the contact
       v.impact += dv;
       if (dv > 2 && !v.impactPoint) {
@@ -710,6 +936,19 @@ export default class Vehicles {
     v.impactPoint = null;
     if (dv < 2.2) return;
     const mine = v.driver === game.player;
+    if (v.heli) {
+      // no crumple zones to speak of: a thin aluminium skin on a tub
+      const dmg = 16 * (dv - 2.2) ** 1.5;
+      game.audio?.play?.('crash', { pos: pt || v.pos, volume: Math.min(1, dv / 10) });
+      if (mine) {
+        if (dv > 5) game.stats.crashes++;
+        game.cam.shake = Math.max(game.cam.shake || 0, Math.min(0.8, dv * 0.05));
+        if (dv > 9) game.player.hurt(Math.round((dv - 9) * 3));
+      }
+      if (pt && dv > 4) game.effects?.impact?.(pt, _w.set(0, 1, 0), 'metal', { decal: false });
+      v.damage(dmg, { kind: 'vehicle', point: pt, impulse: null });
+      return;
+    }
     // damage grows faster than linearly with impact speed (energy ~ dv^2); a ~50 km/h wall hit
     // (dv ~ 14 m/s) takes about half the health
     const dmg = 12 * (dv - 2.2) ** 1.5;
@@ -812,19 +1051,20 @@ export default class Vehicles {
   burn(v, dt) {
     const game = this.game;
     v.smokeT -= dt;
-    const front = _v.set(0, v.spec.dims.height * 0.6, v.bike ? 0 : v.model.headZ + 0.7).applyQuaternion(v.obj.quaternion).add(v.obj.position);
+    const front = (v.heli ? _v.copy(v.model.engineLocal) : _v.set(0, v.spec.dims.height * 0.6, v.bike ? 0 : v.model.headZ + 0.7)).applyQuaternion(v.obj.quaternion).add(v.obj.position);
     if (v.smokeT <= 0) {
       v.smokeT = 0.12;
       game.effects?.smoke?.(front, v.health < 120 ? 1 : 0.5, { dark: v.health < 120 ? 0.9 : 0.4 });
     }
     if (v.health < 120) {
       if (!v.fire) v.fire = game.effects?.fire?.(v.obj, 30, { size: 0.8, radius: 0.8, dps: 8 }) || { stop() {} };
-      v.health -= 22 * dt; // burns through in ~5 s, GTA-style
+      v.health -= (v.heli ? 5 : 22) * dt; // burns through in ~5 s, GTA-style (a helicopter gets ~20 s to autorotate down)
       if (v.health <= 0) v.explode({ kind: 'fire', attacker: v.lastAttacker });
     }
   }
 
   onExplode(v, info) {
+    if (v.heli) return this.heliExplode(v, info);
     const game = this.game, m = v.model, P = game.physics;
     const pos = v.pos.clone().setY(v.pos.y + 0.6);
     game.stats.explosions = (game.stats.explosions || 0) + 1;
@@ -864,6 +1104,9 @@ export default class Vehicles {
   remove(v) {
     if (v.driver === this.game.player) this.exit(this.game.player, true);
     this.stopEngine(v);
+    this.spinDown = this.spinDown.filter((s) => { if (s.v === v) s.h.stop?.(); return s.v !== v; });
+    this.engines.get(v)?.stop?.();
+    this.engines.delete(v);
     if (v.sirenSnd) v.sirenSnd.stop?.();
     v.fire?.stop?.();
     v.dispose();

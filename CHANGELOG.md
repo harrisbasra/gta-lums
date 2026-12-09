@@ -2,6 +2,8 @@
 
 ## 0.1.0 (unreleased)
 
+- Helicopter: a Bell 206-class flight model (blade-element rotor, ground effect, autorotation, governor), a GTA-style auto-level assist, a helipad on the cricket ground, a security helicopter at 5 stars, and the CHOPPER cheat.
+
 - Real people (CC0 Quaternius bodies) in Pakistani outfits; the cast is Harris, Zuri and you (unlocked by Google sign-in).
 - Google sign-in required; redesigned GTA V-style main and pause menus.
 - Brighter, warmer look; driving assists, retuned handling and a new chase camera; 32 cheat codes.

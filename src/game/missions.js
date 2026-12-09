@@ -155,7 +155,7 @@ const PARKING_WARS = {
       let bd = 200;
       for (const v of V.list) {
         const p = posOf(v);
-        if (!p || v.dead || v === game.player.vehicle) continue;
+        if (!p || v.dead || v.heli || v === game.player.vehicle) continue;
         const d = dist2(p, this.lot);
         if (d < bd) { bd = d; this.car = v; }
       }

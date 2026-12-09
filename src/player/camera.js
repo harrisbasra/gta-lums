@@ -26,6 +26,8 @@ export class FollowCamera {
    * (the camera drifts behind it after a few seconds without mouse input, like GTA).
    */
   update(dt, target, mode, heading, speed = 0) {
+    if (mode === 'heli') return this.heliUpdate(dt, target, heading, speed);
+    this.hel = null;
     if (mode === 'drive') return this.driveUpdate(dt, target, heading, speed);
     this.drv = null;
     const aim = mode === 'aim', drive = mode === 'drive';
@@ -141,6 +143,59 @@ export class FollowCamera {
     if (sp > 22) pos.y += Math.sin(performance.now() * 0.05) * 0.004 * (sp - 22) * 0.2;
     this.cam.position.copy(pos);
     this.cam.lookAt(_la.copy(pivot).addScaledVector(fwd, 10));
+    return { fwd, pivot };
+  }
+
+  /**
+   * Helicopter chase camera: behind and above, swinging round behind the direction of travel at speed,
+   * tilting with the climb or descent so it looks where the aircraft is going; a soft spring on the
+   * pivot, no speed rumble, a fraction of the usual shake. Holding the right mouse button frees it.
+   */
+  heliUpdate(dt, target, heading) {
+    this.drv = null;
+    const H = this.hel || (this.hel = { p: new THREE.Vector3().copy(target), v: new THREE.Vector3(), fresh: true });
+    const veh = target.veh;
+    const lv = veh?.body ? veh.body.linvel() : null;
+    const vel = _vel.set(lv ? lv.x : 0, lv ? lv.y : 0, lv ? lv.z : 0);
+    if (H.fresh || H.p.distanceToSquared(target) > 400) {
+      H.p.copy(target); H.v.copy(vel); H.fresh = false;
+      this.yaw = heading; this.pitch = -0.26;
+    }
+    const w = 6, h = Math.min(dt, 0.05);
+    _d.copy(target).sub(H.p);
+    _a.copy(_d).multiplyScalar(w * w).addScaledVector(H.v, -2 * w).addScaledVector(vel, 2 * w);
+    H.v.addScaledVector(_a, h);
+    H.p.addScaledVector(H.v, h);
+    const gs = Math.hypot(vel.x, vel.z);
+    if (performance.now() - this.lastLook > 1500) {
+      let want = heading;
+      if (gs > 8) want = heading + wrapAngle(Math.atan2(-vel.x, -vel.z) - heading) * 0.8 * THREE.MathUtils.smoothstep(gs, 8, 25);
+      this.yaw += wrapAngle(want - this.yaw) * Math.min(1, dt * (1.5 + gs * 0.03));
+      const climb = Math.atan2(vel.y, Math.max(gs, 8));
+      this.pitch = THREE.MathUtils.damp(this.pitch, -0.24 + THREE.MathUtils.clamp(climb * 0.5, -0.3, 0.2), 2, dt);
+    }
+    this.cam.fov = THREE.MathUtils.damp(this.cam.fov, 60 + Math.min(gs, 60) * 0.15, 4, dt);
+    this.cam.updateProjectionMatrix();
+    const dist = 13 + Math.min(gs, 60) * 0.07;
+    const pivot = _pv.copy(H.p);
+    const fwd = _f.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
+    // pull in in front of a wall or roof; never below 1.2 m
+    let free = dist;
+    for (let s = 1; s <= dist; s += 0.5) {
+      _p.copy(pivot).addScaledVector(fwd, -s);
+      if (this.collision.inside(_p.x, _p.y, _p.z)) { free = Math.max(4, s - 0.6); break; }
+    }
+    this.curDist = free < this.curDist ? free : THREE.MathUtils.damp(this.curDist, free, 3, dt);
+    const pos = _p.copy(pivot).addScaledVector(fwd, -this.curDist);
+    if (pos.y < 1.2) pos.y = 1.2;
+    if (this.shake > 0) {
+      pos.x += (Math.random() - 0.5) * this.shake * 0.3;
+      pos.y += (Math.random() - 0.5) * this.shake * 0.3;
+      this.shake = Math.max(0, this.shake - dt * 2.5);
+    }
+    this.cam.position.copy(pos);
+    // aim a little ahead along the flight path
+    this.cam.lookAt(_la.copy(pivot).addScaledVector(fwd, 10).addScaledVector(vel, 0.25));
     return { fwd, pivot };
   }
 }

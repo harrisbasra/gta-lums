@@ -519,7 +519,7 @@ export default class Peds {
     const phys = game.physics;
     for (const v of vs) {
       const body = v.body || v.chassis;
-      if (!body?.linvel || v.dead) continue;
+      if (!body?.linvel || v.dead || (v.heli && v.agl > 2)) continue;
       const lv = body.linvel();
       _vel.set(lv.x, lv.y, lv.z);
       const sp = _vel.length();

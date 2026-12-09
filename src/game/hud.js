@@ -251,7 +251,15 @@ export default class Hud {
     // speedometer
     const v = p.vehicle;
     this.show(this.$.speedo, !!v);
-    if (v) {
+    if (v?.heli) {
+      // flying: airspeed, height above whatever is below, vertical speed, rotor warnings
+      this.text(this.$.speedV, String(Math.round((v.airspeed || 0) * 3.6)));
+      const vs = v.vs || 0, arrow = vs > 0.3 ? '▲' : vs < -0.3 ? '▼' : '·';
+      const warn = v.rpmWarn ? (v.rpm < 0.9 ? 'LOW ROTOR RPM' : 'ROTOR OVERSPEED') : v.engine === 'dead' ? 'ENGINE OUT' : v.airspeed > v.spec.vne ? 'VNE' : '';
+      this.text(this.$.speedN, `ALT ${Math.round(v.agl || 0)} m  ${arrow} ${Math.abs(vs).toFixed(1)} m/s  ·  ROTOR ${Math.round(v.rpm * 100)}%${warn ? `  ·  ${warn}` : ''}`);
+      this.toggle(this.$.speedo, 'warn', !!warn && Math.floor(performance.now() / 350) % 2 === 0);
+    } else if (v) {
+      this.toggle(this.$.speedo, 'warn', false);
       this.text(this.$.speedV, String(Math.round(Math.abs(v.speed || 0) * 3.6)));
       const gear = v.gear != null ? (v.gear < 0 ? 'R' : v.gear === 0 ? 'N' : String(v.gear)) : '';
       this.text(this.$.speedN, `${v.name || v.def?.name || 'Vehicle'}${gear ? `  ·  ${gear}` : ''}`);

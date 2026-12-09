@@ -28,6 +28,7 @@ hand-curated ───────────────> data/buildings.json 
 | `src/world/` | Builds the place from `campus.json`: `ground.js`, `buildings.js` + `styles.js`, `trees.js`, `props.js`, `sky.js` (real sun position for Lahore), `world.js` (assembles everything). |
 | `src/player/` | `character.js` (procedural, animated person, and the playable `CAST`), `player.js` (on-foot movement through Rapier's character controller), `camera.js` (third-person follow camera). |
 | `src/game/` | `game.js` (loop and wiring) plus one file per system (below). |
+| `src/vehicles/` | Vehicle dynamics: `vehicle.js` (cars and bikes: raycast suspension, tyres, drivetrain), `heli.js` (helicopter flight model and assists), `heli-model.js`, `heli-ai.js` (helipad, security helicopter), `models.js`, `specs.js`. `node scripts/sim-vehicles.mjs` and `node scripts/sim-heli.mjs` check them against published figures. |
 | `src/ui/` | `style.css`, `settings.js`. |
 
 ## Systems

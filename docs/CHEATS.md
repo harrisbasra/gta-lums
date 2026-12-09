@@ -24,6 +24,7 @@ Using cheats is counted (`stats.cheats`, saved with your other stats).
 | `CD70` | `SEVENTY` | Hondu SD 70 |
 | `BIKERBOY` | `YBR` | Yamahaa YBX 125 |
 | `GOLFCART` | `CART` | Campus kart |
+| `CHOPPER` | `HELI` | Belle 206 JetRunner helicopter, on the nearest clear patch ahead (it needs ~8 m all round) |
 | **Weapons and health** | | |
 | `ARMSRACE` | `TOOLUP` | Every weapon, full ammo |
 | `BAZOOKA` | `RPG` | Rocket launcher and a full bag of rockets |
@@ -52,3 +53,21 @@ Using cheats is counted (`stats.cheats`, saved with your other stats).
 | `SYEDBABAR` | `SSE` | SSE (Syed Babar Ali School of Science and Engineering) |
 
 The list lives in `src/game/cheats.js` (`table()`); add a code there and here.
+
+## Flying the helicopter
+
+There is one on the helipad on the cricket ground (or type `CHOPPER`). <kbd>F</kbd> gets in and
+starts the engine (the rotor takes ~4 s to come up to speed).
+
+| Input | Does |
+|---|---|
+| <kbd>W</kbd> / <kbd>S</kbd> | Collective: climb / descend. Let go and it holds the height. |
+| <kbd>A</kbd> / <kbd>D</kbd> | Pedals: turn left / right on the spot (in fast flight the bank turns you). |
+| Mouse, arrow keys or <kbd>I</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> | Cyclic: nose down to fly forward, bank to turn. Let go and it levels and slows to a hover. |
+| Right mouse button (held) | Look around with the mouse instead. |
+| Gamepad | Left stick cyclic, triggers collective, bumpers pedals. |
+
+The campus airspace ends at the boundary wall and at about 150 m up. If the engine is shot out the
+rotor keeps turning in the airflow (autorotation): keep some forward speed, and hold <kbd>W</kbd>
+just before the ground to cushion the landing. At five stars Campus Security sends its own
+helicopter, with a searchlight after dark and a door gunner.

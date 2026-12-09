@@ -160,7 +160,9 @@ export class Game {
     if (this.state !== 'paused') {
       if (playing) {
         const look = input.look();
-        this.cam.look(look.dx * (this.state === 'wheel' ? 0 : 1), look.dy * (this.settings.invertY ? -1 : 1) * (this.state === 'wheel' ? 0 : 1));
+        // flying a helicopter the mouse is the cyclic; hold the right button to look around
+        const still = this.state === 'wheel' || (this.player.vehicle?.heli && !input.aim()) ? 0 : 1;
+        this.cam.look(look.dx * still, look.dy * (this.settings.invertY ? -1 : 1) * still);
       }
       for (const s of this.systems) s.update?.(sdt, this);
       const p = this.player;
@@ -176,7 +178,7 @@ export class Game {
       if (this.cinematic) this.cinematic(dt);
       else if (this.state !== 'switching') {
         const target = p.vehicle ? p.vehicle.cameraTarget() : p.pos;
-        const mode = p.vehicle ? 'drive' : aiming ? 'aim' : 'foot';
+        const mode = p.vehicle ? (p.vehicle.heli ? 'heli' : 'drive') : aiming ? 'aim' : 'foot';
         this.cam.update(dt, target, mode, p.vehicle ? p.vehicle.heading : p.heading, p.vehicle ? p.vehicle.speed : p.speed);
       }
       this.stats.playTime += dt;

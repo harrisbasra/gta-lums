@@ -167,6 +167,8 @@ export class Physics {
       W.createCollider(desc.setCollisionGroups(sg).setFriction(0.7), fixed);
     }
     // boundary wall: real brick wall, plus a tall invisible barrier so cars cannot jump out
+    // (its handles are kept so a helicopter's rotor-strike rays can ignore it)
+    this.barrier = new Set();
     const ring = world.campusRing;
     for (let i = 0; i < ring.length; i++) {
       const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
@@ -175,7 +177,7 @@ export class Physics {
       const ang = Math.atan2(bz - az, bx - ax);
       const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -ang);
       // push the barrier slightly outward so the inside face matches the drawn wall
-      W.createCollider(R.ColliderDesc.cuboid(L / 2 + 0.2, 30, 0.3).setTranslation((ax + bx) / 2, 30, (az + bz) / 2).setRotation(q).setCollisionGroups(sg).setFriction(0.4), fixed);
+      this.barrier.add(W.createCollider(R.ColliderDesc.cuboid(L / 2 + 0.2, 30, 0.3).setTranslation((ax + bx) / 2, 30, (az + bz) / 2).setRotation(q).setCollisionGroups(sg).setFriction(0.4), fixed).handle);
     }
     // trunks, lamp posts, benches, tables
     for (const t of world.trunks || []) W.createCollider(R.ColliderDesc.cylinder(3, t.r).setTranslation(t.x, 3, t.z).setCollisionGroups(sg), fixed);
