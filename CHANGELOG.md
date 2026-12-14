@@ -2,6 +2,8 @@
 
 ## 0.1.0 (unreleased)
 
+- Cars that look like the real ones: every car rebuilt from side, front and rear photos (rounded sections, flared arches, wrap-round bumpers, real lamp and grille outlines, panel gaps, black pillars and seals, mirrors, interiors), alloy wheels with brake discs, an open bed on the Hilux, wing and red-striped splitter on the Type R; new CD 70, YBR 125, rickshaw and campus cart. Clear-coated paint, tinted glass, chrome and rubber under a sky reflection map; lamps glow at night. Far parked cars draw in two calls.
+
 - Helicopter: a Bell 206-class flight model (blade-element rotor, ground effect, autorotation, governor), a GTA-style auto-level assist, a helipad on the cricket ground, a security helicopter at 5 stars, and the CHOPPER cheat.
 
 - Real people (CC0 Quaternius bodies) in Pakistani outfits; the cast is Harris, Zuri and you (unlocked by Google sign-in).

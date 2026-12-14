@@ -108,7 +108,7 @@ export const SPECS = {
   // chassis rates approx. The real car has a helical LSD; here it gets the open diff plus traction
   // control. Not parked anywhere: the ROCKET cheat brings one.
   typer: {
-    name: 'Hondu Civvic Type-Arr', kind: 'car', style: 'fastback', seats: 4,
+    name: 'Hondu Civvic Type-Arr', kind: 'car', style: 'fastback', look: 'typer', seats: 4, // look: the hatchback body kit (models only)
     dims: { length: 4.594, width: 1.89, height: 1.407, wheelbase: 2.735, trackF: 1.625, trackR: 1.615, clearance: 0.125, overhangF: 0.93 },
     mass: 1429, frontWeight: 0.62, cgHeight: 0.5,
     tyres: { rF: tyre(265, 30, 19), rR: tyre(265, 30, 19), width: 0.265, wheelMass: 22 },

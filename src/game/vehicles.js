@@ -12,6 +12,7 @@ import { pointInRing, flatToRing } from '../core/geom.js';
 import { Character } from '../player/character.js';
 import { SPECS, PAINT, BIKE_PAINT, pickWeighted, lahorePlate } from '../vehicles/specs.js';
 import { buildModel, deformAt, vehicleMaterials } from '../vehicles/models.js';
+import { updateVehicleEnv } from '../vehicles/look.js';
 import { Vehicle } from '../vehicles/vehicle.js';
 import { SurfaceMap } from '../vehicles/surface.js';
 import { Heli, HELI_SPECS } from '../vehicles/heli.js';
@@ -22,6 +23,9 @@ import { RoadGraph, TrafficDriver } from '../vehicles/traffic.js';
 // budget per quality setting (the owner's laptop runs hot: sleeping bodies cost nothing per step)
 const BUDGET = { low: { parked: 12, traffic: 2 }, medium: { parked: 25, traffic: 4 }, high: { parked: 40, traffic: 6 } };
 const SHADOW_DIST = 60;
+// a parked, undamaged car beyond this swaps its detailed model (~18 draw calls) for its two-call LOD
+// (game.cullVehicles hides vehicles beyond ~150 m altogether)
+const LOD_DIST = { low: 25, medium: 40, high: 60 };
 // feet-to-hip height of the seated 'drive' pose: the character root goes this far below the seat's
 // hip point (tune if the rig's seated clip changes)
 const SEAT_DROP = 0.6;
@@ -78,6 +82,8 @@ export default class Vehicles {
     this.lamp = new THREE.SpotLight(0xfff1d8, 0, 55, 0.5, 0.45, 1.3);
     this.lamp.castShadow = false;
     game.scene.add(this.lamp, this.lamp.target);
+    // the vehicles' reflection map (sky, sun, horizon), before any vehicle material is made
+    updateVehicleEnv(game.renderer, game.atmosphere, true);
     vehicleMaterials();
     this.spawnFleet();
     // helicopters: their own context (campus edge, tree crowns, the invisible barrier to ignore)
@@ -105,6 +111,8 @@ export default class Vehicles {
     if (a && typeof a === 'object') { opts = { ...a }; id = a.spec || a.specId || a.kind || 'car'; }
     else if (b && typeof b === 'object') { opts = { ...b }; id = a; }
     else { opts = { ...(e || {}), x: b, z: c, heading: d }; id = a; }
+    // a NaN position or heading would poison the rigid body and throw every physics step: refuse it
+    for (const k of ['x', 'z', 'heading', 'y']) if (opts[k] != null && !Number.isFinite(opts[k])) opts[k] = undefined;
     if (HELI_IDS.has(id) || opts.heli) return this.spawnHeli(opts);
     if (opts.police && !SPECS[id]) id = 'hilux';
     if (!SPECS[id]) id = (ALIAS[id] || ALIAS.car)();
@@ -575,8 +583,10 @@ export default class Vehicles {
 
   lateUpdate(dt, game) {
     const p = game.player;
+    updateVehicleEnv(game.renderer, game.atmosphere); // re-rendered only when the hour moves on
     const night = game.atmosphere?.night ?? 0;
     const cam = game.camera.position;
+    const lodDist = LOD_DIST[this.quality] || LOD_DIST.medium;
     for (const v of this.list) {
       if (!v.body) continue;
       const t = v.body.translation(), r = v.body.rotation();
@@ -593,6 +603,13 @@ export default class Vehicles {
       v.visualDirty = !sleeping;
       const shadows = distCam < SHADOW_DIST;
       if (v.shadowOn !== shadows) { v.shadowOn = shadows; for (const m of v.model.shadow) m.castShadow = shadows; }
+      if (!v.heli) {
+        const lod = v.model.lod;
+        if (lod) {
+          const far = distCam > lodDist && !v.driver && !v.ai && !v.dead && v.health >= 1000 && !this.trans;
+          if (lod.visible !== far) { lod.visible = far; v.model.detail.visible = !far; }
+        }
+      }
       if (v.ai && v.aiChar && distCam < 80) v.aiChar.animate(dt, { driving: true });
     }
     // the player in the seat
@@ -976,6 +993,7 @@ export default class Vehicles {
     const m = vehicleMaterials();
     for (const g of v.model.glass) {
       if (g.state >= 2 || g.center.distanceTo(local) > radius) continue;
+      this.splitGlass(v);
       const lv = Math.min(2, Math.max(level, g.state + (level ? 1 : 0)));
       if (lv >= 2) {
         g.mesh.visible = false;
@@ -987,6 +1005,14 @@ export default class Vehicles {
         g.state = 1;
       }
     }
+  }
+
+  /** Intact glass draws as one mesh; the first crack hands over to the per-pane meshes. */
+  splitGlass(v) {
+    const m = v.model;
+    if (!m.glassAll?.visible) return;
+    m.glassAll.visible = false;
+    for (const g of m.glass) if (g.mesh.parent !== m.door?.pivot) g.mesh.visible = g.state < 2;
   }
 
   /** Lights break and bumpers fall off on hard hits near them. */
@@ -1089,6 +1115,7 @@ export default class Vehicles {
     m.body.material = ch;
     if (m.door) m.door.mesh.material = ch;
     for (const b of m.bumpers) if (!b.userData.loose) b.material = ch;
+    if (m.glassAll) m.glassAll.visible = false;
     for (const g of m.glass) { g.mesh.visible = false; g.state = 2; }
     m.head.material.emissiveIntensity = 0;
     m.tail.material.emissiveIntensity = 0;
