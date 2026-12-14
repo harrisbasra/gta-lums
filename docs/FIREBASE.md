@@ -11,7 +11,7 @@ GTA LUMS saves to `localStorage` in the browser (three slots plus an autosave). 
 | Web config in `src/core/firebase-config.js` | done |
 | Google sign-in | **required by the game; enable it in the console** (one click, step 2 below). Until then the sign-in screen answers "Google sign-in is not switched on for GTA LUMS yet". |
 | Email / password sign-in | enabled in the console, but no longer offered in the game (Google only). It can be switched off. |
-| Authorized domains | `localhost`, `harrisbasra.github.io` |
+| Authorized domains | `localhost`, `harrisbasra.github.io, harrisbasra.com, www.harrisbasra.com` |
 | Firestore (default) database | created, empty |
 | `firestore.rules` | deployed once; **changed since** (the profile gained `charName`): redeploy (step 3). Until then the profile write is refused, which the game ignores (saves still sync). |
 

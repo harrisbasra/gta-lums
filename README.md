@@ -6,7 +6,7 @@
 
 Built from real map data, with a real sun, real physics and three made-up students who should be in class.
 
-[![Play now](https://img.shields.io/badge/▶_Play_now-b3582f?style=for-the-badge)](https://harrisbasra.github.io/gta-lums/)
+[![Play now](https://img.shields.io/badge/▶_Play_now-b3582f?style=for-the-badge)](https://harrisbasra.com/gta-lums/)
 
 [![CI](https://github.com/harrisbasra/gta-lums/actions/workflows/ci.yml/badge.svg)](https://github.com/harrisbasra/gta-lums/actions/workflows/ci.yml)
 [![Deploy](https://github.com/harrisbasra/gta-lums/actions/workflows/pages.yml/badge.svg)](https://github.com/harrisbasra/gta-lums/actions/workflows/pages.yml)
