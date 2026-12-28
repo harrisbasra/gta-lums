@@ -430,7 +430,7 @@ export default class Menu {
         <div>
           <h3>Graphics</h3>
           <label class="row"><span>Quality</span><select data-k="quality">
-            ${['low', 'medium', 'high'].map((q) => `<option value="${q}" ${s.quality === q ? 'selected' : ''}>${q[0].toUpperCase() + q.slice(1)}</option>`).join('')}
+            ${['low', 'medium', 'high', 'ultra'].map((q) => `<option value="${q}" ${s.quality === q ? 'selected' : ''}>${q[0].toUpperCase() + q.slice(1)}</option>`).join('')}
           </select></label>
           <div class="row note-row"><span class="note">Quality applies after a reload.</span><button class="btn small reload">Reload now</button></div>
           <label class="row"><span>Field of view <em data-v="fov"></em></span><input type="range" data-k="fov" min="50" max="85" step="1"></label>
