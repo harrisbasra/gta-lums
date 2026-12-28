@@ -28,11 +28,11 @@ import { RoadGraph, TrafficDriver } from '../vehicles/traffic.js';
 import { GateBarrier } from '../vehicles/gate.js';
 
 // budget per quality setting (the owner's laptop runs hot: sleeping bodies cost nothing per step)
-const BUDGET = { low: { parked: 12, traffic: 3 }, medium: { parked: 25, traffic: 7 }, high: { parked: 40, traffic: 10 } };
+const BUDGET = { low: { parked: 12, traffic: 3 }, medium: { parked: 25, traffic: 7 }, high: { parked: 40, traffic: 10 }, ultra: { parked: 40, traffic: 10 } };
 const SHADOW_DIST = 60;
 // a parked, undamaged car beyond this swaps its detailed model (~18 draw calls) for its two-call LOD
 // (game.cullVehicles hides vehicles beyond ~150 m altogether)
-const LOD_DIST = { low: 25, medium: 40, high: 60 };
+const LOD_DIST = { low: 25, medium: 40, high: 60, ultra: 80 };
 // feet-to-hip height of the seated 'drive' pose: the character root goes this far below the seat's
 // hip point (tune if the rig's seated clip changes)
 const SEAT_DROP = 0.6;
@@ -303,7 +303,7 @@ export default class Vehicles {
     if (sdsb) { const s = near(sdsb.c[0], sdsb.c[1], 20, 2.6); if (s) put('civic', s.x, s.z, Math.random() * 6.28, { owner: 'zuri', color: '#5e1622' }); }
     // bikes outside the boys' hostels, in short rows
     const hostels = W.places.filter((p) => /male hostel/i.test(p.name) && !/female/i.test(p.name));
-    const perHostel = this.quality === 'high' ? 2 : 1;
+    const perHostel = this.quality === 'high' || this.quality === 'ultra' ? 2 : 1;
     let bikes = Math.round(budget * 0.25); // a quarter of the parked budget
     for (const hp of hostels) {
       if (bikes <= 0) break;
