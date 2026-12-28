@@ -782,6 +782,7 @@ export default class Vehicles {
     for (const t of this.traffic) {
       if (!t.ai || t.dead) continue;
       t.ai.update(dt, this);
+      if (!t.ai) continue; // the driver bailed out or parked during the update
       if (t.ai.lost > 6 || t.lean > 1.2 || Math.abs(t.pitch) > 1.2) this.recycleTraffic(t);
     }
     // impacts, fire, bike crashes
