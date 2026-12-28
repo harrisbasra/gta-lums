@@ -161,6 +161,10 @@ export function facadeTexture(st, seed = 7, { ground = false, ivy = false } = {}
     const courses = Math.round(st.storeyHeight / 0.086);
     if (st.wall === 'brick') brickCourses(ctx, bump, 0, 0, w, h, { courses, brickLen: pxm * 0.24, colors: st.brick || BRICK.colors, mortar: st.mortar || BRICK.mortar, rand });
     else plaster(ctx, bump, w, h, st.plaster || '#e6dccb', rand);
+    // above 'low' the plain wall is replaced by a photo texture (src/world/surface.js): remember the
+    // bare wall so the wall mask can be worked out once the openings and trim are drawn
+    const masked = quality() !== 'low';
+    const bare = masked ? ctx.getImageData(0, 0, w, h) : null;
     // projecting brick string courses (Library, SDSB): a darker double course with a shadow under it
     for (const c of st.courses || []) {
       const y = h - c * pym;
@@ -236,12 +240,36 @@ export function facadeTexture(st, seed = 7, { ground = false, ivy = false } = {}
       bump.fillRect(0, h - bh, w, bh);
     }
     if (ivy) paintIvy(ctx, bump, w, h, rand, holes, 1);
+    const drawn = masked ? ctx.getImageData(0, 0, w, h) : null;
     // weathering streaks
     for (let i = 0; i < 18 * st.bays; i++) {
       ctx.fillStyle = `rgba(30,20,15,${rand() * 0.05})`;
       ctx.fillRect(rand() * w, rand() * h * 0.3, 2 + rand() * 4, h * (0.3 + rand() * 0.7));
     }
+    if (masked) wallMask(ctx, bump, w, h, bare.data, drawn.data);
   }, seed);
+}
+
+const quality = () => (typeof window !== 'undefined' && window.__lumsQuality) || 'medium';
+
+/**
+ * Pack the facade's wall mask into its bump map for src/world/surface.js: green = plain wall (where
+ * nothing was drawn over the bare brick or plaster), blue = weathering (how much the streaks darkened
+ * the wall), red = height as before but flat over plain wall, where the photo's normal map takes over.
+ */
+function wallMask(ctx, bump, w, h, bare, drawn) {
+  const done = ctx.getImageData(0, 0, w, h).data;
+  const b = bump.getImageData(0, 0, w, h);
+  const d = b.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const diff = Math.abs(drawn[i] - bare[i]) + Math.abs(drawn[i + 1] - bare[i + 1]) + Math.abs(drawn[i + 2] - bare[i + 2]);
+    const wall = diff < 6 ? 1 : diff < 30 ? (30 - diff) / 24 : 0;
+    const l0 = drawn[i] + drawn[i + 1] + drawn[i + 2] + 1, l1 = done[i] + done[i + 1] + done[i + 2] + 1;
+    d[i] = Math.round(d[i] * (1 - wall) + 128 * wall);
+    d[i + 1] = Math.round(255 * wall);
+    d[i + 2] = Math.round(255 * Math.min(1, l1 / l0));
+  }
+  bump.putImageData(b, 0, 0);
 }
 
 function drawOpening(ctx, bump, st, win, cx, top, ww, wh, pxm, rand) {
