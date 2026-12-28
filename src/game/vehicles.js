@@ -6,22 +6,29 @@
 // spawn({x, z, heading, kind|spec, ...}), enter(player, vehicle), exit(player, forced).
 // Helicopters (spec 'heli', src/vehicles/heli.js) go through the same API; the helipad is on the
 // cricket ground's outfield, and the security helicopter (5 stars) is flown by heli-ai.js.
+// Spec ids (src/vehicles/specs.js): mehran, alto, corolla, city, civic, typer, hilux, fortuner, bolan,
+// hiace, coaster, cd70, cg125, ybr125, rickshaw, loader, cart, bicycle (plus the aliases in ALIAS).
+// opts: { x, z, heading, parked, ai, owner, color, plate, security | police, siren, livery: 'lums' |
+// false, dirt: 0..1, mission }. Traffic (src/vehicles/traffic.js): cars cruising at the campus limit,
+// the LUMS shuttle on its loop, staff carts; zebra crossings, junctions, parking; the main gate's
+// boom barrier and guards are src/vehicles/gate.js.
 import * as THREE from 'three';
 import { DT, G, groups } from '../core/physics.js';
 import { pointInRing, flatToRing } from '../core/geom.js';
 import { Character } from '../player/character.js';
 import { SPECS, PAINT, BIKE_PAINT, pickWeighted, lahorePlate } from '../vehicles/specs.js';
 import { buildModel, deformAt, vehicleMaterials } from '../vehicles/models.js';
-import { updateVehicleEnv } from '../vehicles/look.js';
+import { updateVehicleEnv, attachWheelInstancer, updateWheelInstances, setLamps } from '../vehicles/look.js';
 import { Vehicle } from '../vehicles/vehicle.js';
 import { SurfaceMap } from '../vehicles/surface.js';
 import { Heli, HELI_SPECS } from '../vehicles/heli.js';
 import { buildHeliModel } from '../vehicles/heli-model.js';
 import { SecurityHeli, buildHelipad, helipadSpot } from '../vehicles/heli-ai.js';
 import { RoadGraph, TrafficDriver } from '../vehicles/traffic.js';
+import { GateBarrier } from '../vehicles/gate.js';
 
 // budget per quality setting (the owner's laptop runs hot: sleeping bodies cost nothing per step)
-const BUDGET = { low: { parked: 12, traffic: 2 }, medium: { parked: 25, traffic: 4 }, high: { parked: 40, traffic: 6 } };
+const BUDGET = { low: { parked: 12, traffic: 3 }, medium: { parked: 25, traffic: 7 }, high: { parked: 40, traffic: 10 } };
 const SHADOW_DIST = 60;
 // a parked, undamaged car beyond this swaps its detailed model (~18 draw calls) for its two-call LOD
 // (game.cullVehicles hides vehicles beyond ~150 m altogether)
@@ -31,12 +38,16 @@ const LOD_DIST = { low: 25, medium: 40, high: 60 };
 const SEAT_DROP = 0.6;
 const ENTER_DIST = 3;
 const ALIAS = {
-  car: () => pickWeighted([['mehran', 18], ['alto', 16], ['corolla', 14], ['civic', 10], ['fortuner', 4]]),
-  bike: () => pickWeighted([['cd70', 3], ['ybr125', 1]]),
-  motorbike: () => pickWeighted([['cd70', 3], ['ybr125', 1]]),
+  car: () => pickWeighted([['mehran', 18], ['alto', 16], ['corolla', 14], ['city', 12], ['civic', 10], ['fortuner', 4], ['bolan', 3]]),
+  bike: () => pickWeighted([['cd70', 6], ['cg125', 3], ['ybr125', 2]]),
+  motorbike: () => pickWeighted([['cd70', 6], ['cg125', 3], ['ybr125', 2]]),
   pickup: () => 'hilux', police: () => 'hilux', truck: () => 'hilux', suv: () => 'fortuner', sedan: () => 'corolla',
-  hatch: () => 'alto', rickshaw: () => 'rickshaw', cart: () => 'cart',
+  hatch: () => 'alto', rickshaw: () => 'rickshaw', cart: () => 'cart', van: () => 'bolan', carry: () => 'bolan',
+  shuttle: () => 'hiace', minibus: () => 'hiace', bus: () => 'coaster', lumsbus: () => 'coaster', honda: () => 'city',
+  cycle: () => 'bicycle', bicycle: () => 'bicycle', loader: () => 'loader', qingqi: () => 'loader', cg: () => 'cg125',
 };
+// LUMS staff in the utility carts and at the wheel of the shuttle (a guess at the uniform)
+const STAFF_LOOK = { shirt: '#3b5f8f', pants: '#2b2f3a', beard: true, bag: null };
 const DRIVER_LOOKS = [
   { shirt: '#e8e4da', pants: '#e8e4da', kameez: true, beard: true, bag: null },
   { shirt: '#2f3d55', pants: '#2b2b30', bag: null },
@@ -44,6 +55,37 @@ const DRIVER_LOOKS = [
   { shirt: '#f1f1ee', pants: '#1f2330', bag: null },
   { shirt: '#6a2b34', pants: '#262a35', hairStyle: 'long', dupatta: '#d9b26a', bag: null, height: 1.64, build: 0.9 },
 ];
+// paint for the working vehicles (eyeballed on Lahore roads; guesses at the shares)
+const VEHICLE_PAINT = {
+  coaster: [['#f1f1ec', 1]], // LUMS buses: white
+  hiace: [['#f1f1ec', 6], ['#c9ccd0', 2]],
+  bolan: [['#f1f1ec', 6], ['#c9ccd0', 2], ['#7d1d1d', 1], ['#2b3a55', 1]],
+  loader: [['#1d4f9a', 3], ['#b3121b', 3], ['#1f6b3a', 2], ['#d6b21f', 1]],
+  bicycle: [['#121314', 8], ['#1d3c8f', 1], ['#7d1d1d', 1]],
+};
+/** Shared additive material for headlamp pools: a soft fan of light, brightest just ahead of the car. */
+function beamPoolMaterial() {
+  let map = null;
+  if (typeof document !== 'undefined') {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 128;
+    const g = c.getContext('2d');
+    const img = g.createImageData(64, 128);
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 64; x++) {
+      const t = y / 127; // canvas top = far end of the pool, bottom = the bumper
+      const spread = 0.25 + 0.75 * (1 - t);
+      const xf = Math.abs(x / 63 - 0.5) * 2 / spread;
+      const a = Math.max(0, 1 - xf * xf) * Math.min(1, (1 - t) * 6) * Math.pow(t, 0.6);
+      const i = (y * 64 + x) * 4;
+      img.data[i] = 255; img.data[i + 1] = 240; img.data[i + 2] = 210; img.data[i + 3] = Math.round(a * 255);
+    }
+    g.putImageData(img, 0, 0);
+    map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace;
+  }
+  return new THREE.MeshBasicMaterial({ map, color: 0x6a6258, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: true, polygonOffset: true, polygonOffsetFactor: -2 });
+}
+
 const HELI_IDS = new Set(['heli', 'helicopter', 'chopper', 'jetrunner']);
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion();
 const clamp = THREE.MathUtils.clamp;
@@ -68,6 +110,8 @@ export default class Vehicles {
     const data = game.world.data;
     this.surface = new SurfaceMap(data);
     this.graph = new RoadGraph(data);
+    game.scene.add(this.graph.crossingMesh()); // zebra crossings where the footways cross the roads
+    this.gate = null;
     this.ctx = { physics: game.physics, surface: this.surface };
     this.events = {
       shift: (v) => { if (v.driver === game.player) game.audio?.play?.('gear', { volume: 0.4 }); },
@@ -82,9 +126,12 @@ export default class Vehicles {
     this.lamp = new THREE.SpotLight(0xfff1d8, 0, 55, 0.5, 0.45, 1.3);
     this.lamp.castShadow = false;
     game.scene.add(this.lamp, this.lamp.target);
+    this.poolMat = beamPoolMaterial();
+    this.poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, -0.5);
     // the vehicles' reflection map (sky, sun, horizon), before any vehicle material is made
     updateVehicleEnv(game.renderer, game.atmosphere, true);
     vehicleMaterials();
+    attachWheelInstancer(game.scene); // every wheel of the same size and design: one draw call
     this.spawnFleet();
     // helicopters: their own context (campus edge, tree crowns, the invisible barrier to ignore)
     this.hctx = { physics: game.physics, barrier: game.physics.barrier, trees: (x, z, r) => this.treesNear(x, z, r) };
@@ -96,6 +143,9 @@ export default class Vehicles {
       engineOut: (v) => { if (v.driver === game.player) game.notify?.('<b>Engine failure.</b> The rotor is freewheeling: keep some forward speed and hold <kbd>W</kbd> to flare just before the ground.', 7000); },
     };
     this.securityHeli = new SecurityHeli(this);
+    // the main gate: boom barrier and guards (lifts for campus vehicles, not for strangers)
+    const mg = (data.gates || []).find((g) => g.main);
+    if (mg) this.gate = new GateBarrier(this, mg);
     const pad = helipadSpot(game.world);
     if (pad) {
       game.scene.add(buildHelipad(pad));
@@ -118,13 +168,16 @@ export default class Vehicles {
     if (!SPECS[id]) id = (ALIAS[id] || ALIAS.car)();
     const spec = SPECS[id];
     const bike = spec.kind === 'bike';
-    const color = opts.color || (opts.police ? '#1c2a44' : opts.security ? '#f2f2ef' : spec.kind === 'rickshaw' ? pickWeighted([['#1f6b3a', 3], ['#d6b21f', 2], ['#1d4f9a', 1]]) : spec.kind === 'cart' ? '#ecebe6' : pickWeighted(bike ? BIKE_PAINT : PAINT));
+    const color = opts.color || (opts.police || opts.security ? '#14254a' : spec.kind === 'rickshaw' ? pickWeighted([['#1f6b3a', 3], ['#d6b21f', 2], ['#1d4f9a', 1]]) : spec.kind === 'cart' ? '#ecebe6' : VEHICLE_PAINT[id] ? pickWeighted(VEHICLE_PAINT[id]) : pickWeighted(bike ? BIKE_PAINT : PAINT));
     const plate = opts.plate || lahorePlate(Math.random, bike);
-    const model = buildModel(spec, { color, plate, security: opts.security || opts.police });
+    // LUMS buses and shuttles wear the university livery unless told otherwise (opts.livery: false)
+    const livery = opts.livery ?? ((id === 'coaster' || (id === 'hiace' && opts.owner === 'lums')) ? 'lums' : undefined);
+    const model = buildModel(spec, { color, plate, security: opts.security || opts.police, livery, dirt: opts.dirt });
     const parked = opts.parked ?? !(opts.ai || opts.police || opts.driver);
     const v = new Vehicle(this.ctx, id, spec, model, opts.x ?? 0, opts.z ?? 0, opts.heading ?? 0, { parked, plate, owner: opts.owner, y: opts.y || 0 });
     v.events = this.events;
     v.sys = this;
+    v.id = this.nextId = (this.nextId || 0) + 1;
     v.mission = !!opts.mission;
     v.police = !!opts.police;
     v.security = !!(opts.security || opts.police);
@@ -260,7 +313,7 @@ export default class Vehicles {
       for (let i = 0; i < perHostel && bikes-- > 0; i++) {
         const x = s.x + Math.cos(h) * i * 0.95, z = s.z - Math.sin(h) * i * 0.95;
         const own = /7/.test(hp.name) && i === 0 ? { owner: 'player' } : {};
-        put(i === 0 && Math.random() < 0.3 ? 'ybr125' : 'cd70', x, z, h + 0.2, own);
+        put(i === 0 && Math.random() < 0.3 ? 'ybr125' : pickWeighted([['cd70', 3], ['cg125', 2]]), x, z, h + 0.2, own);
       }
     }
     // utility carts by the sports complex and academic block
@@ -270,6 +323,20 @@ export default class Vehicles {
       const s = near(pl.c[0], pl.c[1], 25, 1.6);
       if (s) put('cart', s.x, s.z, Math.random() * 6.28, { owner: 'lums' });
     }
+    // roadster bicycles at the library and hostels (anyone can ride one), a loader at the dining centre
+    for (const [n, k] of [['Library', 2], ['M3', 1], ['F2', 1], ['SSE', 1]]) {
+      const pl = place(n);
+      if (!pl) continue;
+      const s = near(pl.c[0], pl.c[1], 16, 1.0);
+      if (!s) continue;
+      const h = Math.random() * 6.28;
+      for (let i = 0; i < k; i++) put('bicycle', s.x + Math.cos(h) * i * 0.7, s.z - Math.sin(h) * i * 0.7, h + Math.PI / 2, { owner: 'everyone' });
+    }
+    const pdc = place('PDC');
+    if (pdc) { const s = near(pdc.c[0], pdc.c[1], 20, 2.2); if (s) put('loader', s.x, s.z, Math.random() * 6.28, { owner: 'lums' }); }
+    // a LUMS Coaster laid up near the sports complex
+    const sc = place('Sports Complex');
+    if (sc) { const s = near(sc.c[0] - 30, sc.c[1], 10, 4.2); if (s) put('coaster', s.x, s.z, Math.random() * 6.28, { owner: 'lums' }); }
     // cars in the parking bays
     const bays = [];
     for (const a of lots) bays.push(...this.bays(flatToRing(a.outer)));
@@ -279,26 +346,197 @@ export default class Vehicles {
       if (!free(bay.x, bay.z, 1.2)) continue;
       put(ALIAS.car(), bay.x, bay.z, bay.h + (Math.random() - 0.5) * 0.06);
     }
-    // traffic
+    // free bays left over: traffic cars pull into them
+    this.bayList = bays.filter((bay) => free(bay.x, bay.z, 1.2));
+    // traffic: the shuttle on its loop, a staff cart, and cars (a third of them looking for a space)
+    this.trafficBudget = B.traffic;
+    this.spawnShuttle();
+    for (let i = this.traffic.length; i < B.traffic; i++) this.spawnTraffic(i === 1 ? 'cart' : null, false);
+  }
+
+  /** The traffic mix (campus roads at LUMS: students' cars, staff carts, the odd van and pickup). */
+  trafficKind() {
+    return pickWeighted([['mehran', 4], ['alto', 5], ['corolla', 4], ['city', 4], ['civic', 2], ['bolan', 1], ['fortuner', 1], ['cart', 2], ['loader', 1]]);
+  }
+
+  /** Put one traffic car on a road node, well away from the player when `away`. */
+  spawnTraffic(kind = null, away = true) {
     const core = this.graph.core;
-    const used = [];
-    for (let i = 0; i < B.traffic && core.length > 4; i++) {
-      for (let tries = 0; tries < 40; tries++) {
-        const n = core[Math.floor(Math.random() * core.length)];
-        if (used.some((u) => Math.hypot(u.x - n.x, u.z - n.z) < 60)) continue;
-        const m = this.graph.pick(null, n);
-        if (!m || m === n) continue;
-        const h = headTo(m.x - n.x, m.z - n.z);
-        const dx = m.x - n.x, dz = m.z - n.z, L = Math.hypot(dx, dz) || 1;
-        const x = n.x + (dz / L) * 1.1, z = n.z - (dx / L) * 1.1;
-        const v = this.spawn(pickWeighted([['mehran', 4], ['alto', 4], ['corolla', 4], ['civic', 2], ['cart', 1]]), x, z, h, { ai: true, parked: false });
-        v.ai = new TrafficDriver(this.graph, v, n, m);
-        this.seatAIDriver(v);
-        this.traffic.push(v);
-        used.push(n);
-        break;
-      }
+    if (core.length < 5) return null;
+    const pp = this.game.player.pos;
+    for (let tries = 0; tries < 40; tries++) {
+      const n = core[Math.floor(Math.random() * core.length)];
+      if (this.traffic.some((u) => Math.hypot(u.pos.x - n.x, u.pos.z - n.z) < 45)) continue;
+      if (away && Math.hypot(n.x - pp.x, n.z - pp.z) < 90) continue;
+      const m = this.graph.pick(null, n);
+      if (!m || m === n) continue;
+      const dx = m.x - n.x, dz = m.z - n.z, L = Math.hypot(dx, dz) || 1;
+      const h = Math.atan2(-dx, -dz);
+      const id = kind || this.trafficKind();
+      const v = this.spawn(id, n.x + (dz / L) * 1.1, n.z - (dx / L) * 1.1, h, { ai: true, parked: false, owner: id === 'cart' ? 'lums' : undefined });
+      const wantsPark = id !== 'cart' && id !== 'loader' && Math.random() < 0.35;
+      v.ai = new TrafficDriver(this.graph, v, n, m, { park: wantsPark ? this.claimBay(v) : null });
+      this.seatAIDriver(v, id === 'cart' ? STAFF_LOOK : null);
+      this.traffic.push(v);
+      return v;
     }
+    return null;
+  }
+
+  /**
+   * The campus shuttle (a Hiace in LUMS colours) on a loop past the main stops: the gate, the academic
+   * block, the library, SDSB, the sports complex and the hostels (whichever the road graph reaches).
+   */
+  spawnShuttle() {
+    const W = this.game.world, G2 = this.graph;
+    const want = ['Main Gate', 'Academic Block', 'Library', 'SDSB', 'Sports Complex', 'M3', 'F2', 'PDC'];
+    const stops = [];
+    for (const name of want) {
+      const pl = name === 'Main Gate' ? (W.data.gates || []).find((g) => g.main) : W.places.find((p) => p.name.includes(name));
+      if (!pl) continue;
+      const x = pl.c ? pl.c[0] : pl.x, z = pl.c ? pl.c[1] : pl.z;
+      const n = G2.nearest(x, z, 90);
+      if (n && !stops.includes(n)) stops.push(n);
+    }
+    if (stops.length < 2) return null;
+    const loop = [];
+    for (let i = 0; i < stops.length; i++) {
+      const path = G2.path(stops[i], stops[(i + 1) % stops.length], loop[loop.length - 2] || null);
+      if (!path) continue;
+      for (const n of path) if (loop[loop.length - 1] !== n) loop.push(n);
+    }
+    if (loop.length > 2 && loop[loop.length - 1] === loop[0]) loop.pop();
+    if (loop.length < 3) return null;
+    const n = loop[0], m = loop[1];
+    const dx = m.x - n.x, dz = m.z - n.z, L = Math.hypot(dx, dz) || 1;
+    const v = this.spawn('hiace', n.x + (dz / L) * 1.1, n.z - (dx / L) * 1.1, Math.atan2(-dx, -dz), { ai: true, parked: false, owner: 'lums' });
+    v.ai = new TrafficDriver(this.graph, v, n, m, { loop, stops: new Set(stops) });
+    v.shuttle = { loop, stops };
+    this.seatAIDriver(v, STAFF_LOOK);
+    this.traffic.push(v);
+    return v;
+  }
+
+  // ---- traffic callbacks (from TrafficDriver)
+  /** Is a bay still free (nothing parked within 2 m)? */
+  bayFree(bay, self = null) {
+    for (const o of this.list) if (o !== self && !o.heli && Math.hypot(o.pos.x - bay.x, o.pos.z - bay.z) < 2.2) return false;
+    return !bay.claim || bay.claim === self;
+  }
+  /** Reserve a free bay for a car, or null. */
+  claimBay(v) {
+    // one of the free bays within a few hundred metres (people park near where they are going)
+    const L = (this.bayList || []).filter((b) => !b.claim && Math.hypot(b.x - v.pos.x, b.z - v.pos.z) < 300);
+    for (let k = 0; k < 12 && L.length; k++) {
+      const bay = L[Math.floor(Math.random() * L.length)];
+      if (this.graph.nearest(bay.x, bay.z, 30) && this.bayFree(bay, v)) { bay.claim = v; return bay; }
+    }
+    return null;
+  }
+  /** A traffic car has parked: the driver gets out and walks off; another car joins the roads later. */
+  parked(v) {
+    v.ctl.handbrake = true;
+    v.ctl.y = 0; v.ctl.x = 0;
+    v.signal = 0;
+    if (v.ai?.park) v.ai.park.claim = null;
+    this.traffic = this.traffic.filter((t) => t !== v);
+    v.ai = null;
+    this.stopEngine(v);
+    this.driverWalksOff(v, 'walk');
+    this.refillT = 20 + Math.random() * 20;
+  }
+  /** The driver leaves the car as a pedestrian (borrowed from the peds pool). */
+  driverWalksOff(v, state = 'walk', target = null) {
+    if (v.aiChar) { v.aiChar.root.removeFromParent(); v.aiChar = null; }
+    v.driver = null;
+    const door = this.doorWorld(v);
+    const ped = this.borrowPed();
+    if (!ped?.spawnAt) return null;
+    ped.reset?.();
+    ped.spawnAt(door.x, door.z, v.heading + Math.PI / 2);
+    if (state === 'fight' && target) { ped.target = target; ped.fear = 0; ped.setState?.('fight', 14); }
+    else ped.setState?.(state, state === 'flee' ? 12 : 0);
+    return ped;
+  }
+  /** A pedestrian to play a driver getting out: an idle one from the pool, else the farthest civilian. */
+  borrowPed() {
+    const L = this.game.peds?.list;
+    if (!L) return null;
+    let ped = L.find((p) => !p.active && p.role === 'civ' && !p.dead);
+    if (ped) return ped;
+    const pp = this.game.player.pos;
+    let bd = 60;
+    for (const p of L) {
+      if (p.role !== 'civ' || p.dead || p.ragdoll) continue;
+      const d = Math.hypot(p.pos.x - pp.x, p.pos.z - pp.z);
+      if (d > bd) { bd = d; ped = p; }
+    }
+    ped?.deactivate?.();
+    return ped || null;
+  }
+
+  /** Shots nearby: the driver jumps out and runs. */
+  bailOut(v) {
+    this.traffic = this.traffic.filter((t) => t !== v);
+    v.ai = null;
+    v.ctl.y = 0; v.ctl.handbrake = true;
+    v.hazard = false;
+    this.driverWalksOff(v, 'flee');
+    this.game.audio?.play?.('scream', { pos: v.pos, volume: 0.5 });
+    this.refillT = 25;
+  }
+  /** Rammed by the player: stop, lean on the horn, then get out and have a go (or shout and drive on). */
+  rammed(v) {
+    const ai = v.ai;
+    if (!ai || ai.angry > 0 || v.shuttle) return;
+    ai.angry = 1;
+    this.honk(v);
+    const game = this.game;
+    setTimeout(() => {
+      if (!v.ai || v.dead || !v.body) return;
+      const pl = game.player;
+      if (Math.random() < 0.6 && Math.hypot(pl.pos.x - v.pos.x, pl.pos.z - v.pos.z) < 25) {
+        this.traffic = this.traffic.filter((t) => t !== v);
+        v.ai = null;
+        v.ctl.y = 0; v.ctl.handbrake = true;
+        v.hazard = true;
+        this.driverWalksOff(v, 'fight', pl);
+        game.hudApi?.feed?.('<b>Driver:</b> Oye! Andha hai kya?');
+        this.refillT = 30;
+      } else { ai.angry = 0; ai.flee = 4; this.honk(v); }
+    }, 900);
+  }
+  /** The shuttle reaches a stop: two or three people waiting nearby walk to the door; someone gets off. */
+  shuttleArrive(v) {
+    const peds = this.game.peds?.list;
+    if (!peds) return;
+    const door = _w.set(-v.spec.dims.width / 2 - 0.6, 0, -0.3).applyQuaternion(v.obj.quaternion).add(v.obj.position);
+    let n = 0;
+    v.boarding = [];
+    for (const p of peds) {
+      if (n >= 3 || !p.active || p.dead || p.role !== 'civ' || p.fear > 0.3) continue;
+      if (p.state !== 'walk' && p.state !== 'idle' && p.state !== 'chat') continue;
+      if (Math.hypot(p.pos.x - door.x, p.pos.z - door.z) > 22 || Math.random() < 0.4) continue;
+      // the peds' 'sit' state walks to a seat: give them the bus door as the seat
+      p.seat = { x: door.x, z: door.z, taken: 1, bus: v };
+      p.setState('sit', 14);
+      v.boarding.push(p);
+      n++;
+    }
+    if (Math.random() < 0.7) {
+      const ped = this.borrowPed();
+      if (ped?.spawnAt) { ped.reset?.(); ped.spawnAt(door.x, door.z, v.heading + Math.PI / 2); ped.setState('walk', 0); }
+    }
+  }
+  /** Leaving the stop: whoever reached the door is on board (the peds pool recycles them elsewhere). */
+  shuttleDepart(v) {
+    for (const p of v.boarding || []) {
+      if (!p.active || p.seat?.bus !== v) continue;
+      const door = _w.set(-v.spec.dims.width / 2 - 0.6, 0, -0.3).applyQuaternion(v.obj.quaternion).add(v.obj.position);
+      if (Math.hypot(p.pos.x - door.x, p.pos.z - door.z) < 1.6) { p.seat = null; p.deactivate(); }
+      else { p.seat = null; p.setState('walk', 0); }
+    }
+    v.boarding = null;
   }
 
   /**
@@ -349,8 +587,8 @@ export default class Vehicles {
     return out;
   }
 
-  seatAIDriver(v) {
-    const look = DRIVER_LOOKS[Math.floor(Math.random() * DRIVER_LOOKS.length)];
+  seatAIDriver(v, look = null) {
+    look ||= DRIVER_LOOKS[Math.floor(Math.random() * DRIVER_LOOKS.length)];
     let ch;
     try { ch = new Character(look); } catch { return; } // rig not loaded (headless): drive unseen
     this.seat(v, ch.root);
@@ -539,7 +777,8 @@ export default class Vehicles {
         if (input.hit('horn')) this.honk(v);
       } else { v.ctl.x = 0; v.ctl.y = 0; }
     }
-    // traffic drivers
+    // traffic drivers (a car that parked or was abandoned is replaced, out of sight, after a while)
+    if (this.refillT > 0 && (this.refillT -= dt) <= 0 && this.traffic.length < (this.trafficBudget || 0)) this.spawnTraffic();
     for (const t of this.traffic) {
       if (!t.ai || t.dead) continue;
       t.ai.update(dt, this);
@@ -551,9 +790,11 @@ export default class Vehicles {
       if (veh.dead) continue;
       if (veh.heli && (veh.omega > 0.5 || veh.driver || veh.ap)) this.heliFrame(veh, dt);
       if (veh.health < 250) this.burn(veh, dt);
+      else if (veh.health < 560 && !veh.bike && !veh.heli) this.steam(veh, dt);
       if (veh.bike && veh.driver?.def && (Math.abs(veh.lean) > 1.05 || Math.abs(veh.pitch) > 0.95) && Math.abs(veh.speed) > 1.2) this.throwRider(veh);
     }
     this.cleanDebris(dt);
+    this.gate?.update(dt);
     this.securityHeli.frame(dt);
   }
 
@@ -576,7 +817,8 @@ export default class Vehicles {
       v.body.setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }, true);
       v.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
       v.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-      v.ai = new TrafficDriver(this.graph, v, n, m);
+      v.ai = v.shuttle ? new TrafficDriver(this.graph, v, v.shuttle.loop[0], v.shuttle.loop[1], { loop: v.shuttle.loop, stops: new Set(v.shuttle.stops) }) : new TrafficDriver(this.graph, v, n, m);
+      if (v.shuttle) { const a0 = v.shuttle.loop[0]; v.body.setTranslation({ x: a0.x, y: 0.05, z: a0.z }, true); }
       return;
     }
   }
@@ -628,6 +870,7 @@ export default class Vehicles {
       if (v.skid > 0.25 && Math.abs(v.speed) > 3 && v.skidT <= 0) { v.skidT = 0.25; game.audio?.play?.('skid', { pos: v.pos, volume: Math.min(1, v.skid) }); }
     }
     for (const veh of this.list) veh.lastPos.copy(veh.pos);
+    updateWheelInstances();
     this.updateLamp(v, night);
     this.trafficEngines();
     this.spinDowns();
@@ -681,12 +924,41 @@ export default class Vehicles {
     }
     if (m.steerInner) m.steerInner.rotation.y = -(v.steerAngle || 0);
     if (m.steeringWheel) m.steeringWheel.rotation.z = (v.steerAngle || 0) * 14; // ~14:1 steering ratio
-    // lights: on when someone drives, brighter at night; brake lights; broken stay dark
-    const on = (v.driver || v.ai) && !v.dead;
-    const hi = v.lightsBroken.head ? 0 : on ? 0.35 + night * 2.8 : 0.02;
-    m.head.material.emissiveIntensity = hi;
-    const brake = v.braking > 0.05 || (v.ai && v.speed < 0.3 && on);
-    m.tail.material.emissiveIntensity = v.lightsBroken.tail ? 0 : brake && on ? 2.6 + night : on ? 0.25 + night * 1.0 : 0.02;
+    // lights: DRLs whenever the engine runs, low beams from dusk, tail lamps, brake lamps (held at a
+    // standstill by AI drivers), reverse lamps, indicators blinking at ~1.5 Hz (ECE R48: 90 +- 30 /min)
+    // for AI turns and hazards for a wreck or a stalled car; broken lamps stay dark
+    const on = (v.driver || v.ai) && !v.dead && v.spec.style !== 'bicycle';
+    if (m.pedals) m.pedals.group.rotation.x -= (v.wheels[1]?.omega || 0) * m.pedals.ratio * dt;
+    const hb = v.lightsBroken.head, tb = v.lightsBroken.tail;
+    const brake = on && (v.braking > 0.05 || (v.ai && v.speed < 0.3));
+    const reversing = on && (v.gear < 0 || v.speed < -0.4);
+    const blink = Math.floor(this.flash * 3) % 2 === 0 ? 2.4 : 0;
+    const sig = on ? v.signal || 0 : 0;
+    const hazard = v.hazard || (on && v.health < 400 && !v.bike);
+    const L = this._lamp || (this._lamp = {});
+    L.head = hb ? 0 : on ? (night > 0.15 ? 0.6 + night * 3.2 : 0) : 0;
+    L.drl = hb ? 0 : on ? 1.6 + night * 0.6 : 0;
+    L.tail = tb ? 0 : brake ? 2.8 + night : on || hazard ? 0.15 + night * 1.1 : 0;
+    L.reverse = tb ? 0 : reversing ? 2.2 + night : 0;
+    L.left = (sig > 0 || hazard) ? blink : 0;
+    L.right = (sig < 0 || hazard) ? blink : 0;
+    setLamps(m, L);
+    // other cars' low beams: a cheap additive pool on the road ahead (the player's car has the real spotlight)
+    if (!v.bike && !v.heli) {
+      const want = L.head > 0 && night > 0.25 && v.driver !== this.game.player;
+      if (want && !m.pool) {
+        m.pool = new THREE.Mesh(this.poolGeo, this.poolMat);
+        m.pool.renderOrder = 2;
+        const w = v.spec.dims.width;
+        m.pool.scale.set(w * 2.6, 1, 11);
+        m.pool.position.set(0, 0.04, m.headZ + 0.3);
+        v.obj.add(m.pool);
+      }
+      if (m.pool) m.pool.visible = want;
+    }
+    // paint shows scratches as the car takes damage
+    const lay = m.paint?.userData?.layers;
+    if (lay) lay.uDamage.value = clamp((1000 - v.health) / 650, 0, 1);
     if (v.sirenBar) {
       const ph = Math.floor(this.flash * 6) % 2;
       v.sirenBar.red.emissiveIntensity = v.sirenOn && ph ? 4 : 0;
@@ -698,6 +970,7 @@ export default class Vehicles {
       if (v.doorClose > 0) { v.doorClose -= dt; if (v.doorClose <= 0) { v.doorTarget = 0; this.game.audio?.play?.('door', { pos: v.pos, volume: 0.5 }); } }
       m.door.angle += clamp((v.doorTarget ? m.door.max : 0) - m.door.angle, -dt * 4, dt * 4);
       m.door.pivot.rotation.y = m.door.angle;
+      if (m.doorInner) m.doorInner.visible = m.door.angle > 0.01;
     }
   }
 
@@ -724,6 +997,7 @@ export default class Vehicles {
 
   // =================================================================== sound
   startEngine(v) {
+    if (v.spec?.style === 'bicycle') return; // pedal power: no engine to hear
     if (v.heli) v.startEngine();
     if (this.engines.has(v)) return;
     const h = this.game.audio?.engine?.({ bike: v.bike, heli: !!v.heli });
@@ -930,6 +1204,7 @@ export default class Vehicles {
       const v = P.colliderOwner.get(h);
       if (!(v instanceof Vehicle || v?.heli) || !v.body) continue;
       const dv = (F * DT) / v.mass; // delta-v this step from the contact
+      if (this.gate && this.gate.owns(other)) this.gate.hit(v, dv);
       v.impact += dv;
       if (dv > 2 && !v.impactPoint) {
         const c1 = P.world.getCollider(h), c2 = P.world.getCollider(other);
@@ -983,6 +1258,9 @@ export default class Vehicles {
       if (dv > 9 && !v.bike) game.player.hurt(Math.round((dv - 9) * 3)); // belted occupant
     }
     if (v.bike && v.driver?.def && dv > 5.5) this.throwRider(v);
+    // a traffic car the player just drove into
+    const pv = game.player.vehicle;
+    if (v.ai && pv && pv !== v && dv > 2.5 && v.pos.distanceTo(pv.pos) < (v.spec.dims.length + pv.spec.dims.length) * 0.6 + 1) this.rammed(v);
     v.damage(dmg, { kind: 'vehicle', point: pt, impulse: null });
   }
 
@@ -1073,6 +1351,15 @@ export default class Vehicles {
     if (info.attacker === this.game.player && v.ai) v.ai.blocked = 0;
   }
 
+  /** A hurt radiator: wisps of white steam from under the bonnet (more as it gets worse). */
+  steam(v, dt) {
+    v.steamT = (v.steamT ?? 0) - dt;
+    if (v.steamT > 0 || v.pos.distanceTo(this.game.camera.position) > 70) return;
+    v.steamT = 0.25 + (v.health - 250) / 600;
+    const front = _v.set((Math.random() - 0.5) * 0.4, v.spec.dims.height * 0.55, v.model.headZ + 0.6).applyQuaternion(v.obj.quaternion).add(v.obj.position);
+    this.game.effects?.smoke?.(front, 0.35, { dark: 0 });
+  }
+
   /** Low health: smoke from the engine bay, then fire, then the tank goes. */
   burn(v, dt) {
     const game = this.game;
@@ -1117,8 +1404,7 @@ export default class Vehicles {
     for (const b of m.bumpers) if (!b.userData.loose) b.material = ch;
     if (m.glassAll) m.glassAll.visible = false;
     for (const g of m.glass) { g.mesh.visible = false; g.state = 2; }
-    m.head.material.emissiveIntensity = 0;
-    m.tail.material.emissiveIntensity = 0;
+    setLamps(m, {});
     v.lightsBroken.head = v.lightsBroken.tail = true;
     for (const w of m.wheels) w.mesh.material = [ch, ch];
     deformAt(m, pos, _w.set(0, -1, 0), 0.2, 1.6);
