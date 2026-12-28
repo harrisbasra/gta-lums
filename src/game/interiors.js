@@ -83,7 +83,7 @@ export default class Interiors {
   spot(id, name) {
     if (name === undefined && typeof id === 'string' && id.includes('.')) [id, name] = [id.slice(0, id.indexOf('.')), id.slice(id.indexOf('.') + 1)];
     const def = this.def(id);
-    if (!def) return null;
+    if (!def?.origin) return null; // not placed until init (systems that init earlier get null)
     const s = def.spots?.[name || 'entrance'] || this.pockets.get(id)?.B.spots[name];
     if (!s) return null;
     return { x: def.origin.x + s.x, y: def.origin.y + (s.y || 0), z: def.origin.z + s.z, heading: s.heading || 0 };
