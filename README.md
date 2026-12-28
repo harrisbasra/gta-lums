@@ -26,6 +26,9 @@ Built from real map data, with a real sun, real physics and three made-up studen
 
 - **The real campus.** Every building, lawn, pitch, car park, walkway and road comes from [OpenStreetMap](https://www.openstreetmap.org). Where OSM is wrong (SBASSE was a sliver on the road), outlines are traced from aerial imagery. About 1,500 trees are traced from satellite images. Facades follow the campus photos: the Academic Block porticos, the Library's round windows, SSE's stone grid, the masjid's dome and minarets, the octagonal Sports Complex.
 - **Three playable characters** and a GTA-V-style sky-cam switch between them: Harris (SSE, final year), Zuri (SDSB) and you, the new student (unlocks when you sign in with Google).
+- **A dark story: PAPER TRAIL.** Finals week, a missing roommate and an exam-paper racket. A prologue and 12 missions across all three characters, with directed cutscenes, 223 voiced lines, lip sync and phone calls: [docs/STORY.md](docs/STORY.md).
+- **Walk inside.** The PDC food court, the Library, the Academic Block, the SSE atrium, an M5 hostel room (sleep and save) and the Masjid: [docs/INTERIORS.md](docs/INTERIORS.md).
+- **Play cricket.** Nets, bowling or a quick match on the cricket ground with real ball physics, plus penalties, basketball and carrom: [docs/MINIGAMES.md](docs/MINIGAMES.md).
 - **Physics you can feel.** Rapier rigid bodies at 120 Hz.
   - **Cars:** raycast suspension, a Pacejka tyre model, torque curves and gearboxes from published specs of cars you'll see in Lahore. A Mehran-alike, Corolla, Civic, Hilux, CD 70 and rickshaw do 0–100 km/h and top speed close to the real figures.
   - **Bikes** lean into corners.
@@ -38,11 +41,11 @@ Built from real map data, with a real sun, real physics and three made-up studen
   - missions;
   - a minimap with GPS, and a pause menu with a full campus map and waypoints;
   - a synthesised car radio.
-- **Real sun.** Shadows follow the actual sun position over Lahore (31.47° N) at any hour, through the winter haze. Nights get moonlight.
-- **Real people.** Every student, guard and driver is a rigged, animated person with a face, hair and clothes: shalwar kameez, kurtas, hijabs, jeans and tees. About 40 people are around you at once, and they ragdoll when hit.
+- **Real sun.** Shadows follow the actual sun position over Lahore (31.47° N) at any hour, through the winter haze. Nights get moonlight. Photographed skies, a running day-night clock, Lahore smog and rain that soaks the roads.
+- **Real people.** Every student, guard and driver is a rigged, animated person with photo skin, eyes, hair and a face that talks, blinks and frowns, in real clothes: shalwar kameez, kurtas, hijabs, jeans and tees. About 40 people are around you at once, and they ragdoll when hit.
 - **Sign in with Google to play.** Your progress (all three characters, weapons, cash, stats, missions) syncs to the cloud, and the third student takes your name.
 - **Cheat codes.** 32 of them, from `ROCKET` and `BAZOOKA` to `DEANSAYSOK`: [docs/CHEATS.md](docs/CHEATS.md).
-- **Runs on a laptop.** Like the PS2 GTAs it only draws what's near you, with low/medium/high presets and resolution that adapts to your frame rate.
+- **Runs on a laptop.** Like the PS2 GTAs it only draws what's near you, with low/medium/high/ultra presets and resolution that adapts to your frame rate.
 
 ## Screenshots
 
@@ -97,5 +100,5 @@ More: [CONTRIBUTING.md](CONTRIBUTING.md), [docs/ARCHITECTURE.md](docs/ARCHITECTU
 - Code: [MIT](LICENSE).
 - Map data: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/). Everything under `data/` and `public/data/` is a derived database under the ODbL.
 - Tree positions and corrected outlines traced from Esri World Imagery. The imagery itself is not included.
-- People are built from Quaternius's CC0 [Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html) and [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) 1 and 2 (rebuild scripts in `scripts/models/`). The menu font is Oswald (SIL OFL). Every other texture, model and sound is generated in code. Screenshots are rendered from the game. The cover art is made from in-game shots with a light colour grade and an original logo.
+- People are built from CC0 [MakeHuman](http://www.makehumancommunity.org) bodies and assets on the rig of Quaternius's CC0 [Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html), animated with the [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) 1 and 2 (rebuild scripts in `scripts/models/`). Ground, wall and bark textures and the skies are CC0 from [Poly Haven](https://polyhaven.com) (sources in `public/textures/LICENSE.md` and `public/hdri/LICENSE.md`). Voices are rendered offline with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0). The menu font is Oswald (SIL OFL). Every other texture, model and sound is generated in code. Screenshots are rendered from the game. The cover art is made from in-game shots with a light colour grade and an original logo.
 - Built with [three.js](https://threejs.org) (MIT), [Rapier](https://rapier.rs) (Apache 2.0), [Vite](https://vite.dev) (MIT) and [Firebase](https://firebase.google.com).
