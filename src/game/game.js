@@ -48,7 +48,7 @@ export class Game {
     // optional systems: loaded if present so the game still runs while they are being built
     const modules = import.meta.glob('./*.js');
     const core = new URLSearchParams(location.search).has('core'); // ?core: world and player only
-    for (const mod of core ? [] : ['audio', 'effects', 'vehicles', 'weapons', 'peds', 'wanted', 'hud', 'menu', 'wheel', 'switcher', 'missions', 'save', 'cheats']) {
+    for (const mod of core ? [] : ['audio', 'effects', 'vehicles', 'weapons', 'peds', 'wanted', 'hud', 'menu', 'wheel', 'switcher', 'missions', 'save', 'cheats', 'minigames', 'interiors']) {
       const load = modules[`./${mod}.js`];
       if (!load) continue;
       const m = await load();
