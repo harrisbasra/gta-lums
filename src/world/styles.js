@@ -260,6 +260,10 @@ export const STYLES = {
     parapet: 1.0, roof: 'roof', tints: ['#ffffff', '#e8e2d8', '#d6d2cc', '#efe6d6'],
   },
 };
+// which photo texture (public/textures, src/world/surface.js) replaces the drawn wall above 'low'
+for (const st of Object.values(STYLES)) {
+  st.photo ||= st.wall === 'plaster' ? 'plaster' : st.brick === NEW || st.brick === SPORTS ? 'brick_b' : st.brick === HOSTEL || st.brick === HOSTEL_NEW ? 'brick_c' : 'brick_a';
+}
 // drawn as geometry by landmarks.js; listed so data checks know them (the footprint only collides)
 STYLES.minaret = { ...STYLES.masjid, special: true };
 STYLES.stall = { ...STYLES.kiosk, special: true };

@@ -4,9 +4,10 @@
 // Everything that shares a material is merged into one mesh, so ~1300 buildings cost a few dozen draw calls.
 import * as THREE from 'three';
 import { styleOf, hasGround, STYLES } from './styles.js';
-import { facadeTexture, brickTexture, plasterTexture, panelTexture, roofTexture, metalRoofTexture, solarTexture, rng } from '../core/textures.js';
+import { facadeTexture, brickTexture, plasterTexture, panelTexture, roofTexture, metalRoofTexture, solarTexture, rng, BRICK } from '../core/textures.js';
 import { pointInRing, closestOnSegment } from '../core/geom.js';
 import { buildLandmarks } from './landmarks.js';
+import { worldPBR, paletteMean } from './surface.js';
 
 /** Collects triangles per material and remembers which building each triangle came from. */
 class Batch {
@@ -64,6 +65,23 @@ function material(tex, { color = 0xffffff, rough = 0.92, bumpScale = 1.2, side =
     map: tex.map, bumpMap: skipBump ? null : tex.bump, bumpScale, roughness: rough, metalness: metal,
     color, vertexColors: true, side,
   });
+}
+
+/** Photo brick or plaster over the plain wall of a facade, lit windows at night (surface.js). */
+function facadeSurface(m, st) {
+  const plaster = st.wall === 'plaster';
+  return worldPBR(m, st.photo || (plaster ? 'plaster' : 'brick_a'), {
+    mode: 'facade', detailWall: plaster, tint: plaster ? undefined : paletteMean(st.brick || BRICK.colors),
+    // a shade brighter than the palette, as the procedural walls were, so sunlit brick reads warm
+    tintMul: plaster ? undefined : 1.15,
+    rough: plaster ? [0.6, 0.95] : [0.72, 1.0], normal: plaster ? 0.7 : 1.1, macro: 0.35, ao: 0.5, windows: true, bays: st.bays,
+  });
+}
+
+/** Parapets and plain walls: photo brick, or the cladding keeps its panels with concrete grain on top. */
+function parapetSurface(m, ptex) {
+  if (ptex === 'brick') return worldPBR(m, 'brick_a', { tint: paletteMean(BRICK.colors), rough: [0.72, 1.0], normal: 1.1, macro: 0.35 });
+  return worldPBR(m, ptex === 'plaster' ? 'plaster' : 'concrete', { mode: 'detail', rough: [0.55, 0.95], normal: 0.6, macro: 0.3 });
 }
 
 /**
@@ -142,7 +160,7 @@ export function buildBuildings(data, maxAniso) {
       return batch;
     };
     const ptex = st.parapetTex || st.wall;
-    const par = use(`p:${ptex}`, () => material(parapetTex[ptex] || brick, { side: THREE.DoubleSide }));
+    const par = use(`p:${ptex}`, () => parapetSurface(material(parapetTex[ptex] || brick, { side: THREE.DoubleSide }), ptex));
 
     const solidAt = (x, z) => pointInRing(x, z, outer) && !holes.some((hh) => pointInRing(x, z, hh));
     const wallRand = rng(hashId(b.id) + 11);
@@ -152,7 +170,7 @@ export function buildBuildings(data, maxAniso) {
       const rst = styleOf(sname);
       const rsh = rst.storeyHeight;
       const rGround = hasGround(rst) && wallTop - minH > rsh * 1.4 ? minH + rsh : minH;
-      const rfac = (g, ivy) => use(`f:${sname}:${g ? 'g' : 'u'}:${ivy ? 'i' : ''}`, () => material(facade(sname, g, ivy), { bumpScale: 1.0 }));
+      const rfac = (g, ivy) => use(`f:${sname}:${g ? 'g' : 'u'}:${ivy ? 'i' : ''}`, () => facadeSurface(material(facade(sname, g, ivy), { bumpScale: 1.0 }), rst));
       for (let i = 0; i < ring.length; i++) {
         const [x0, z0] = ring[i], [x1, z1] = ring[(i + 1) % ring.length];
         const L = Math.hypot(x1 - x0, z1 - z0);
@@ -217,7 +235,8 @@ export function buildBuildings(data, maxAniso) {
       roofs.set(b.id, { outer, holes, roofY: h, h, b });
       return;
     }
-    const rb = getBatch('roof', () => material(roofTex, { bumpScale: 0.6 }));
+    // flat roofs: tarred gravel waterproofing, grey-brown (roofTexture's #8f877b)
+    const rb = getBatch('roof', () => worldPBR(material(roofTex, { bumpScale: 0.6 }), 'roof', { tint: '#857d72', rough: [0.6, 1.0], macro: 0.8, ground: true }));
     rb.begin(bi);
     const roofY = parapet > 0 ? wallTop + 0.15 : h;
     const shape = outer.map(([x, z]) => new THREE.Vector2(x, z));
@@ -357,7 +376,7 @@ function rooftops(data, roofs, solarByHost, tanks, group, brick, quality) {
   // brick tile is 2.4 m: scale UVs so courses stay to scale on the 3.4-4.2 m faces
   const uv = box.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 1.6, uv.getY(i) * 1.15);
-  place(box, new THREE.MeshStandardMaterial({ map: brick.map, bumpMap: brick.bump, roughness: 0.95 }), mumties);
+  place(box, worldPBR(new THREE.MeshStandardMaterial({ map: brick.map, bumpMap: brick.bump, roughness: 0.95 }), 'brick_a', { tint: paletteMean(BRICK.colors), rough: [0.7, 1.0] }), mumties);
   const cap = new THREE.BoxGeometry(3.8, 0.15, 4.6);
   cap.translate(0, 2.77, 0);
   place(cap, new THREE.MeshStandardMaterial({ color: 0x8f8a80, roughness: 0.9 }), mumties);
