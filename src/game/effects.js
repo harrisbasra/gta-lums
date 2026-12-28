@@ -27,7 +27,7 @@ export default class Effects {
   init(game) {
     const scene = game.scene;
     const q = quality(game);
-    this.scale = q === 'low' ? 0.5 : q === 'high' ? 1.2 : 1; // particle counts
+    this.scale = q === 'low' ? 0.5 : q === 'high' || q === 'ultra' ? 1.2 : 1; // particle counts
     this.add = new ParticlePool(scene, { capacity: q === 'low' ? 800 : 1800, additive: true, renderOrder: 12 });
     this.alpha = new ParticlePool(scene, { capacity: q === 'low' ? 900 : 2000, additive: false, renderOrder: 11 });
     this.decals = new Decals(scene);
