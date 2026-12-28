@@ -6,7 +6,7 @@
 // the axles. Pakistan drives on the left, so cars are right-hand drive: the driver sits at +x.
 import * as THREE from 'three';
 
-import { HAS_DOM, mats, paintMaterial, lampMaterials, plateMaterial, wheelObject, WHEELS, roundedBox, inCell, mergeParts, lampRect } from './look.js';
+import { HAS_DOM, mats, paintMaterial, lampMaterials, plateMaterial, wheelObject, WHEELS, roundedBox, inCell, mergeParts, lampRect, lampChannel, LAMP_CH } from './look.js';
 import { buildCar } from './car-model.js';
 
 export { mats as vehicleMaterials };
@@ -23,7 +23,10 @@ function buildBike(spec, opts) {
   const d = spec.dims, m = mats();
   const { wheelbase: WB } = d;
   const RF = spec.tyres.rF, RRr = spec.tyres.rR;
-  const ybr = spec.style === 'ybr';
+  // the CG 125 shares the YBR's diamond frame and upright cylinder but keeps the classic chrome kit
+  const cg = spec.style === 'cg125';
+  const ybr = spec.style === 'ybr' || cg;
+  const ybrK = ybr && !cg;
   const root = new THREE.Group();
   const paint = paintMaterial(opts.color);
   const zF = -WB / 2, zR = WB / 2;
@@ -43,8 +46,8 @@ function buildBike(spec, opts) {
   // swingarm, rear shocks (chrome springs on black bodies)
   for (const s of [-1, 1]) {
     tube([[s * 0.075, 0.34, 0.08], [s * 0.075, RRr, zR]], 0.016, 'gloss', 4);
-    add(new THREE.CylinderGeometry(0.022, 0.022, 0.36, 8).translate(0, 0.18, 0).rotateX(0.35).translate(s * 0.1, RRr + 0.02, zR - 0.05), ybr ? 'black' : 'chrome');
-    add(new THREE.CylinderGeometry(0.028, 0.028, 0.16, 8).translate(0, 0.25, 0).rotateX(0.35).translate(s * 0.1, RRr + 0.02, zR - 0.05), ybr ? 'caliper' : 'chrome');
+    add(new THREE.CylinderGeometry(0.022, 0.022, 0.36, 8).translate(0, 0.18, 0).rotateX(0.35).translate(s * 0.1, RRr + 0.02, zR - 0.05), ybrK ? 'black' : 'chrome');
+    add(new THREE.CylinderGeometry(0.028, 0.028, 0.16, 8).translate(0, 0.25, 0).rotateX(0.35).translate(s * 0.1, RRr + 0.02, zR - 0.05), ybrK ? 'caliper' : 'chrome');
   }
   // engine: crankcase, cylinder with fins, side covers
   const ecz = ybr ? -0.02 : -0.04;
@@ -91,7 +94,7 @@ function buildBike(spec, opts) {
   const rg = new THREE.CylinderGeometry(RRr + 0.035, RRr + 0.035, ybr ? 0.11 : 0.1, 16, 1, true, -0.4, 1.9);
   rg.rotateZ(Math.PI / 2);
   rg.translate(0, RRr, zR);
-  add(rg, ybr ? 'gloss' : 'chrome');
+  add(rg, ybrK ? 'gloss' : 'chrome');
   for (const s of [-1, 1]) tube([[s * 0.1, 0.8, 0.45], [s * 0.1, 0.81, zR + 0.05], [s * 0.04, 0.8, zR + 0.12]], 0.01, 'chrome', 6);
   add(new THREE.BoxGeometry(0.2, 0.012, 0.03).translate(0, 0.81, zR - 0.05), 'chrome');
   add(new THREE.BoxGeometry(0.2, 0.012, 0.03).translate(0, 0.81, zR + 0.05), 'chrome');
@@ -116,7 +119,7 @@ function buildBike(spec, opts) {
   const fadd = (g, cell) => F.push(inCell(g, cell));
   for (const s of [-1, 1]) {
     fadd(new THREE.CylinderGeometry(0.017, 0.017, forkLen * 0.6, 8).translate(s * 0.075, -forkLen * 0.3, 0), 'chrome');
-    fadd(new THREE.CylinderGeometry(0.026, 0.024, forkLen * 0.5, 8).translate(s * 0.075, -forkLen * 0.72, 0), ybr ? 'alloy' : 'chrome');
+    fadd(new THREE.CylinderGeometry(0.026, 0.024, forkLen * 0.5, 8).translate(s * 0.075, -forkLen * 0.72, 0), ybrK ? 'alloy' : 'chrome');
   }
   // handlebar with grips and mirrors
   const bar = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[-0.33, 0.13, 0.1], [-0.18, 0.1, 0.04], [0, 0.08, 0.02], [0.18, 0.1, 0.04], [0.33, 0.13, 0.1]].map((p) => new THREE.Vector3(...p))), 16, 0.011, 6);
@@ -131,15 +134,15 @@ function buildBike(spec, opts) {
   hl.rotateX(Math.PI / 2);
   hl.scale(1, 1, 1.1);
   hl.translate(0, -0.02, -0.08);
-  fadd(hl, ybr ? 'gloss' : 'chrome');
-  if (ybr) fadd(roundedBox(0.22, 0.2, 0.06, 0.05).rotateX(-0.3).translate(0, 0.06, -0.1), 'gloss');
+  fadd(hl, ybrK ? 'gloss' : 'chrome');
+  if (ybrK) fadd(roundedBox(0.22, 0.2, 0.06, 0.05).rotateX(-0.3).translate(0, 0.06, -0.1), 'gloss');
   fadd(new THREE.CylinderGeometry(0.045, 0.045, 0.05, 12).rotateX(-0.6).translate(0, 0.12, -0.02), 'gloss');
   // front mudguard
   const fgr = new THREE.CylinderGeometry(RF + 0.03, RF + 0.03, 0.09, 16, 1, true, -0.2, 1.7);
   fgr.rotateZ(Math.PI / 2);
   fgr.rotateX(-rake);
   fgr.translate(0, -forkLen, 0);
-  fadd(fgr, ybr ? 'gloss' : 'chrome');
+  fadd(fgr, ybrK ? 'gloss' : 'chrome');
   steerInner.add(new THREE.Mesh(mergeParts(F), m.atlas));
   const L2 = lightMats();
   const lensG = new THREE.CircleGeometry(0.075, 18);
@@ -155,19 +158,19 @@ function buildBike(spec, opts) {
   const tuv = new Float32Array(tg.attributes.position.count * 2);
   for (let i = 0; i < tuv.length; i += 2) { tuv[i] = (a0 + a1) / 2; tuv[i + 1] = (b0 + b1) / 2; }
   tg.setAttribute('uv', new THREE.BufferAttribute(tuv, 2));
-  const tail = new THREE.Mesh(tg, L2.tail);
+  const tail = new THREE.Mesh(lampChannel(tg, LAMP_CH.tail), L2.tail);
   tail.position.set(0, 0.74, zR + 0.13);
   root.add(tail);
-  const pm = plateMaterial(opts.plate);
-  const pr = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.1), pm);
+  const pm = plateMaterial(opts.plate, { bike: true });
+  const pr = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.086), pm);
   pr.position.set(0, 0.64, zR + 0.15);
   root.add(pr);
 
   // wheels: the front hangs off the steering assembly visually, but we drive it from the root so the
   // suspension and steer can be applied independently: front pivot steers about the raked axis
-  const cast = ybr ? { design: WHEELS.bikeCast } : { bike: true };
-  const wF = wheelObject(RF, spec.tyres.width, RF - (ybr ? 0.075 : 0.06), cast);
-  const wR = wheelObject(RRr, spec.tyres.width * 1.1, RRr - (ybr ? 0.085 : 0.06), cast);
+  const cast = ybrK ? { design: WHEELS.bikeCast } : { bike: true };
+  const wF = wheelObject(RF, spec.tyres.width, RF - (ybrK ? 0.075 : 0.06), cast);
+  const wR = wheelObject(RRr, spec.tyres.width * 1.1, RRr - (ybrK ? 0.085 : 0.06), cast);
   wF.pivot.position.set(0, RF, zF);
   wR.pivot.position.set(0, RRr, zR);
   root.add(wF.pivot, wR.pivot);
@@ -319,7 +322,7 @@ function buildRickshaw(spec, opts) {
   head.rotation.y = Math.PI;
   const tl = [];
   for (const s of [-1, 1]) { const g = roundedBox(0.12, 0.09, 0.04, 0.02); g.translate(s * (hw - 0.14), cl + 0.5, zBack + 0.005); tl.push(g); }
-  const tail = new THREE.Mesh(inRectUV(mergeParts(tl), lampRect('smallT'), true), L2.tail);
+  const tail = new THREE.Mesh(lampChannel(inRectUV(mergeParts(tl), lampRect('smallT'), true), LAMP_CH.tail), L2.tail);
   root.add(head, tail);
   const pm = plateMaterial(opts.plate);
   const pr = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.1), pm);
@@ -416,7 +419,7 @@ function buildCart(spec, opts) {
   const head = new THREE.Mesh(mergeParts(hl), L2.head);
   const tl = [];
   for (const s of [-1, 1]) { const g = roundedBox(0.1, 0.06, 0.03, 0.01); g.translate(s * (hw - 0.18), 0.42, zBack + 0.002); tl.push(g); }
-  const tail = new THREE.Mesh(inRectUV(mergeParts(tl), lampRect('smallT'), true), L2.tail);
+  const tail = new THREE.Mesh(lampChannel(inRectUV(mergeParts(tl), lampRect('smallT'), true), LAMP_CH.tail), L2.tail);
   root.add(head, tail);
   const wheels = [];
   for (const [x, z] of [[-d.trackF / 2, zF], [d.trackF / 2, zF], [-d.trackR / 2, zR], [d.trackR / 2, zR]]) {
@@ -441,8 +444,189 @@ function buildCart(spec, opts) {
   };
 }
 
+// ------------------------------------------------------------------------------------ bicycle
+// The 28-inch roadster: black diamond frame with a double top tube look, upright swept-back bars,
+// sprung leather saddle, full chain case, rear carrier, chrome mudguards, a bell, rod brakes, a front
+// reflector and a rear one. Thin spoked wheels from the shared wheel builder. Cranks turn with the
+// rear wheel (pedals: { group, ratio }).
+function buildBicycle(spec, opts) {
+  const d = spec.dims, m = mats();
+  const WB = d.wheelbase, R = spec.tyres.rF;
+  const root = new THREE.Group();
+  const paint = paintMaterial(opts.color || '#121314', null, { metallic: false });
+  const zF = -WB / 2, zR = WB / 2;
+  const P = [], T = [];
+  const V = (p) => new THREE.Vector3(...p);
+  const tubeP = (a, b, r = 0.014) => { const c = new THREE.LineCurve3(V(a), V(b)); P.push(new THREE.TubeGeometry(c, 1, r, 6).toNonIndexed()); };
+  const tubeT = (pts, r, cell) => T.push(inCell(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(V)), Math.max(2, pts.length * 4), r, 6), cell));
+  const bb = [0, 0.3, 0.05], seatTop = [0, 0.86, 0.22], head = [0, 0.9, zF + 0.2], headLo = [0, 0.72, zF + 0.24];
+  tubeP(bb, seatTop, 0.016); tubeP(seatTop, head, 0.015); tubeP(bb, headLo, 0.017); tubeP(headLo, head, 0.018);
+  tubeP([0, 0.82, 0.2], [0, 0.86, zF + 0.22], 0.012); // the roadster's second top tube
+  for (const sx of [-0.05, 0.05]) { tubeP([sx, R, zR], [sx * 0.6, 0.3, 0.05], 0.009); tubeP([sx, R, zR], [sx * 0.4, 0.84, 0.21], 0.009); }
+  // chain case (full enclosure, painted), mudguards and carrier in chrome
+  const cc = roundedBox(0.03, 0.16, zR - 0.05 + 0.18, 0.06);
+  cc.translate(0.07, (0.3 + R) / 2, (zR + 0.05) / 2);
+  P.push(cc);
+  for (const [zc, a0] of [[zF, -0.3], [zR, -0.6]]) {
+    const mg = new THREE.CylinderGeometry(R + 0.03, R + 0.03, 0.05, 18, 1, true, a0, 2.2);
+    mg.rotateZ(Math.PI / 2);
+    mg.translate(0, R, zc);
+    T.push(inCell(mg, 'chrome'));
+  }
+  for (const sx of [-0.08, 0.08]) tubeT([[sx, 0.86, 0.22], [sx, 0.88, zR + 0.12], [sx * 0.5, 0.88, zR + 0.2]], 0.006, 'chrome');
+  T.push(inCell(new THREE.BoxGeometry(0.17, 0.008, 0.36).translate(0, 0.885, zR - 0.02), 'chrome'));
+  // saddle on springs
+  T.push(inCell(roundedBox(0.17, 0.05, 0.25, 0.05).translate(0, 0.94, 0.18), 'seatBlack'));
+  for (const sx of [-0.05, 0.05]) T.push(inCell(new THREE.CylinderGeometry(0.012, 0.012, 0.06, 6).translate(sx, 0.9, 0.26), 'chrome'));
+  T.push(inCell(new THREE.CylinderGeometry(0.01, 0.01, 0.1, 6).translate(0, 0.88, 0.21), 'chrome'));
+  const tailRef = roundedBox(0.06, 0.04, 0.012, 0.01);
+  tailRef.translate(0, 0.86, zR + 0.2);
+  T.push(inCell(tailRef, 'redLens'));
+  const body = new THREE.Mesh(mergeParts(P), paint);
+  body.castShadow = true;
+  const trim = new THREE.Mesh(mergeParts(T), m.atlas);
+  trim.castShadow = true;
+  root.add(body, trim);
+  // cranks and pedals (turn with the rear wheel / 44:18)
+  const pedals = new THREE.Group();
+  pedals.position.set(0, 0.3, 0.05);
+  const PG = [];
+  PG.push(inCell(new THREE.CylinderGeometry(0.1, 0.1, 0.01, 18).rotateZ(Math.PI / 2).translate(0.09, 0, 0), 'chrome'));
+  for (const sx of [-1, 1]) {
+    PG.push(inCell(new THREE.BoxGeometry(0.012, 0.17, 0.025).translate(sx * 0.1, sx * 0.08, 0), 'chrome'));
+    PG.push(inCell(new THREE.BoxGeometry(0.09, 0.02, 0.05).translate(sx * 0.15, sx * 0.16, 0), 'rubber'));
+  }
+  pedals.add(new THREE.Mesh(mergeParts(PG), m.atlas));
+  root.add(pedals);
+  // steering: fork, upright bars, grips, bell, front lamp/reflector
+  const rake = 0.33;
+  const headY = 0.9, zHead = zF + 0.2;
+  const steer = new THREE.Group();
+  steer.position.set(0, headY, zHead);
+  steer.rotation.x = rake;
+  const steerInner = new THREE.Group();
+  steer.add(steerInner);
+  root.add(steer);
+  const forkLen = (headY - R) / Math.cos(rake);
+  const F = [];
+  for (const sx of [-0.045, 0.045]) F.push(inCell(new THREE.CylinderGeometry(0.01, 0.009, forkLen, 6).translate(sx, -forkLen / 2, 0), 'gloss'));
+  F.push(inCell(new THREE.CylinderGeometry(0.012, 0.012, 0.18, 6).translate(0, 0.09, 0), 'chrome'));
+  F.push(inCell(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[-0.28, 0.2, 0.2], [-0.25, 0.2, 0.05], [-0.1, 0.18, -0.02], [0.1, 0.18, -0.02], [0.25, 0.2, 0.05], [0.28, 0.2, 0.2]].map(V)), 18, 0.011, 6), 'chrome'));
+  for (const sx of [-1, 1]) F.push(inCell(new THREE.CylinderGeometry(0.016, 0.016, 0.1, 8).rotateX(Math.PI / 2).translate(sx * 0.28, 0.2, 0.22), 'rubber'));
+  F.push(inCell(new THREE.SphereGeometry(0.025, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(-0.18, 0.21, 0.02), 'chrome'));
+  steerInner.add(new THREE.Mesh(mergeParts(F), m.atlas));
+  const L2 = lightMats();
+  const lg = new THREE.CircleGeometry(0.035, 12);
+  inRectUV(lg, lampRect('bikeH'));
+  const lens = new THREE.Mesh(lg, L2.head);
+  lens.position.set(0, 0.02, -0.07);
+  lens.rotation.y = Math.PI;
+  steerInner.add(lens);
+  const wF = wheelObject(R, spec.tyres.width, R - 0.03, { bike: true, design: WHEELS.bicycle });
+  const wR = wheelObject(R, spec.tyres.width, R - 0.03, { bike: true, design: WHEELS.bicycle });
+  wF.pivot.position.set(0, R, zF);
+  wR.pivot.position.set(0, R, zR);
+  root.add(wF.pivot, wR.pivot);
+  const hull = [];
+  for (const [y, z, w] of [[0.25, zF - 0.15, 0.08], [0.95, zF + 0.2, 0.3], [0.25, zR + 0.2, 0.08], [0.9, zR + 0.15, 0.12], [0.3, 0, 0.1], [0.95, 0.15, 0.15]]) hull.push(-w, y, z, w, y, z);
+  return {
+    root, body, paint, glass: [], door: null, wheels: [wF, wR], head: lens, tail: lens, lights: L2, bumpers: [], trim,
+    steer, steerInner, rake, hull: new Float32Array(hull), deform: [], pedals: { group: pedals, ratio: 18 / 44 },
+    seat: new THREE.Vector3(0, 0.95, 0.2),
+    doorLocal: new THREE.Vector3(-0.6, 0, 0.1),
+    shadow: [body, trim], tailZ: zR + 0.2, headZ: zF - 0.4,
+  };
+}
+
+// ------------------------------------------------------------------------------- loader rickshaw
+// The motorcycle loader: a motorcycle front end (fork, round lamp, handlebar) in a small steel cab
+// with a bench and a canvas roof on posts, behind it a flat steel cargo bed with drop sides on a live
+// rear axle. Bodies are painted in loud colours; the bed is bare steel and wood.
+function buildLoader(spec, opts) {
+  const d = spec.dims, m = mats();
+  const { wheelbase: WB, width: W, height: H, length: L } = d;
+  const RF = spec.tyres.rF, RRr = spec.tyres.rR;
+  const zF = -WB / 2, zR = WB / 2, zFront = zF - d.overhangF, zBack = zFront + L;
+  const cl = d.clearance;
+  const root = new THREE.Group();
+  const paint = paintMaterial(opts.color);
+  paint.side = THREE.DoubleSide;
+  const P = [];
+  // front shield and cab sides (narrow), floor
+  P.push(boxLoft([
+    { z: zFront + 0.02, hw: 0.26, y0: cl + 0.35, y1: 0.95, r: 0.1 },
+    { z: zFront + 0.12, hw: 0.36, y0: cl + 0.2, y1: 1.02, r: 0.12 },
+    { z: zFront + 0.4, hw: 0.44, y0: cl + 0.12, y1: 0.98, r: 0.1 },
+    { z: zFront + 0.55, hw: 0.46, y0: cl + 0.12, y1: 0.62, r: 0.06 },
+    { z: zFront + 1.05, hw: 0.48, y0: cl + 0.12, y1: 0.6, r: 0.06 },
+  ], 3));
+  const fm = new THREE.CylinderGeometry(RF + 0.04, RF + 0.04, 0.16, 14, 1, true, -0.6, 2.0);
+  fm.rotateZ(Math.PI / 2);
+  fm.translate(0, RF, zF);
+  P.push(fm.toNonIndexed());
+  const body = new THREE.Mesh(mergeParts(P.map((g) => inCell(g, 'white'))), paint);
+  body.castShadow = true;
+  root.add(body);
+  const T = [];
+  const add = (g, cell) => T.push(inCell(g, cell));
+  // cargo bed: steel floor on a ladder chassis, drop sides, tailboard, wheel boxes
+  const zb0 = zFront + 1.1, zb1 = zBack, bedY = RRr + 0.18, hw = W / 2;
+  add(new THREE.BoxGeometry(W, 0.04, zb1 - zb0).translate(0, bedY, (zb0 + zb1) / 2), 'grey');
+  for (const sx of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.03, 0.32, zb1 - zb0).translate(sx * (hw - 0.015), bedY + 0.18, (zb0 + zb1) / 2), 'tan');
+    add(new THREE.BoxGeometry(0.08, 0.08, zb1 - zb0 + 0.6).translate(sx * 0.35, bedY - 0.07, (zb0 + zb1) / 2 - 0.3), 'black');
+  }
+  add(new THREE.BoxGeometry(W, 0.32, 0.03).translate(0, bedY + 0.18, zb1 - 0.015), 'tan');
+  add(new THREE.BoxGeometry(W, 0.55, 0.03).translate(0, bedY + 0.3, zb0 + 0.015), 'grey');
+  // canvas roof over the cab on four posts, bench seat
+  const roofY = H - 0.03;
+  add(roundedBox(1.0, 0.05, 1.15, 0.08).translate(0, roofY, zFront + 0.62), 'canvas');
+  for (const [px, pz] of [[-0.42, zFront + 0.18], [0.42, zFront + 0.18], [-0.45, zb0 - 0.02], [0.45, zb0 - 0.02]]) add(new THREE.CylinderGeometry(0.018, 0.018, roofY - 0.6, 6).translate(px, (roofY + 0.6) / 2, pz), 'gloss');
+  add(roundedBox(0.84, 0.1, 0.34, 0.05).translate(0, cl + 0.6, zFront + 0.85), 'seatBlack');
+  add(roundedBox(0.84, 0.32, 0.07, 0.04).translate(0, cl + 0.84, zFront + 1.02), 'seatBlack');
+  // handlebar, headlamp shell, indicators, rear bar
+  add(new THREE.CylinderGeometry(0.02, 0.02, 0.4, 6).rotateX(0.5).translate(0, 0.98, zFront + 0.45), 'gloss');
+  add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[-0.32, 1.12, zFront + 0.62], [-0.15, 1.1, zFront + 0.56], [0.15, 1.1, zFront + 0.56], [0.32, 1.12, zFront + 0.62]].map((p) => new THREE.Vector3(...p))), 10, 0.012, 6), 'chrome');
+  add(new THREE.CylinderGeometry(0.085, 0.095, 0.07, 14).rotateX(Math.PI / 2).translate(0, 0.8, zFront + 0.02), 'chrome');
+  add(roundedBox(0.3, 0.2, 0.3, 0.05).translate(0.05, cl + 0.25, zFront + 0.7), 'engine');
+  add(new THREE.CylinderGeometry(0.02, 0.02, W, 8).rotateZ(Math.PI / 2).translate(0, bedY - 0.1, zBack + 0.03), 'chrome');
+  const trim = new THREE.Mesh(mergeParts(T), m.atlas);
+  trim.castShadow = true;
+  root.add(trim);
+  const L2 = lightMats();
+  const hg = new THREE.CircleGeometry(0.075, 16);
+  inRectUV(hg, lampRect('rickH'));
+  const head = new THREE.Mesh(hg, L2.head);
+  head.position.set(0, 0.8, zFront - 0.017);
+  head.rotation.y = Math.PI;
+  const tl = [];
+  for (const sx of [-1, 1]) { const g = roundedBox(0.1, 0.07, 0.03, 0.015); g.translate(sx * (hw - 0.1), bedY - 0.02, zBack + 0.01); tl.push(g); }
+  const tail = new THREE.Mesh(lampChannel(inRectUV(mergeParts(tl), lampRect('smallT'), true), LAMP_CH.tail), L2.tail);
+  root.add(head, tail);
+  const pr = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.1), plateMaterial(opts.plate));
+  pr.position.set(0, bedY + 0.18, zBack + 0.02);
+  root.add(pr);
+  const wheels = [];
+  for (const [x, z, R0] of [[0, zF, RF], [-d.trackR / 2, zR, RRr], [d.trackR / 2, zR, RRr]]) {
+    const w = wheelObject(R0, spec.tyres.width, R0 - 0.1, { design: WHEELS.rickshaw });
+    w.pivot.position.set(x, R0, z);
+    root.add(w.pivot);
+    wheels.push(w);
+  }
+  const hull = [];
+  for (const [x, y, z] of [[0.25, cl + 0.05, zFront], [0.3, 1.1, zFront + 0.2], [hw, cl + 0.1, zb0], [hw, cl + 0.1, zBack], [hw, bedY + 0.35, zBack], [0.5, H, zFront + 0.6], [hw, bedY + 0.35, zb0]]) hull.push(x, y, z, -x, y, z);
+  return {
+    root, body, paint, glass: [], door: null, wheels, head, tail, lights: L2, bumpers: [], trim,
+    hull: new Float32Array(hull), deform: [],
+    seat: new THREE.Vector3(0, cl + 0.66, zFront + 0.85),
+    doorLocal: new THREE.Vector3(W / 2 + 0.5, 0, zFront + 0.8), shadow: [body, trim], tailZ: zBack, headZ: zFront,
+  };
+}
+
 /** Build the model for a spec. opts: { color, plate, security }. */
 export function buildModel(spec, opts) {
+  if (spec.style === 'bicycle') return buildBicycle(spec, opts);
+  if (spec.style === 'loader') return buildLoader(spec, opts);
   if (spec.kind === 'bike') return buildBike(spec, opts);
   if (spec.kind === 'rickshaw') return buildRickshaw(spec, opts);
   if (spec.kind === 'cart') return buildCart(spec, opts);
