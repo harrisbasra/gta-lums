@@ -7,3 +7,4 @@ reference/
 data/raw/
 .vite/
 .env*
+node_modules
