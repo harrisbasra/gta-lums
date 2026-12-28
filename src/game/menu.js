@@ -483,7 +483,7 @@ export default class Menu {
     if (k === 'sensitivity') g.cam.sens = 0.0022 * v;
     if (k === 'fov') g.cam.fov = v;
     if (k === 'timeScale') g.atmosphere?.setTimeScale?.(v);
-    if (k === 'weather') g.atmosphere?.setWeather?.(v);
+    if (k === 'weather' && g.atmosphere) { g.atmosphere.weatherMode = v; g.atmosphere.setWeather(v); } // pinned unless 'auto'
     // volume / music: the audio system reads game.settings every frame; showFps / minimapRotate: the HUD does
   }
 
