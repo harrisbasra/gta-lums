@@ -435,6 +435,8 @@ export default class Menu {
           <div class="row note-row"><span class="note">Quality applies after a reload.</span><button class="btn small reload">Reload now</button></div>
           <label class="row"><span>Field of view <em data-v="fov"></em></span><input type="range" data-k="fov" min="50" max="85" step="1"></label>
           <label class="row"><span>Time of day <em data-v="hour"></em></span><input type="range" data-k="hour" min="0" max="23.75" step="0.25"></label>
+          <label class="row"><span>Clock speed <em data-v="timeScale"></em></span><input type="range" data-k="timeScale" min="0" max="4" step="0.25"></label>
+          <label class="row"><span>Weather</span><select data-k="weather">${['auto', 'clear', 'smog', 'rain'].map((w) => `<option value="${w}" ${s.weather === w ? 'selected' : ''}>${w[0].toUpperCase() + w.slice(1)}</option>`).join('')}</select></label>
           <label class="row"><span>FPS counter</span><input type="checkbox" data-k="showFps"></label>
           <label class="row"><span>Rotate minimap with camera</span><input type="checkbox" data-k="minimapRotate"></label>
         </div>
@@ -448,7 +450,7 @@ export default class Menu {
         </div>
       </div>
     </div>`;
-    const fmt = { fov: (v) => `${v}°`, hour: () => g.atmosphere.clock(), sensitivity: (v) => `${(+v).toFixed(2)}x`, volume: (v) => `${Math.round(v * 100)}%`, music: (v) => `${Math.round(v * 100)}%` };
+    const fmt = { fov: (v) => `${v}°`, hour: () => g.atmosphere.clock(), sensitivity: (v) => `${(+v).toFixed(2)}x`, volume: (v) => `${Math.round(v * 100)}%`, music: (v) => `${Math.round(v * 100)}%`, timeScale: (v) => (+v ? `${Math.round(48 / v)} min/day` : 'Stopped') };
     const show = (k, v) => {
       const em = main.querySelector(`[data-v="${k}"]`);
       if (em) em.textContent = fmt[k](v);
@@ -480,6 +482,8 @@ export default class Menu {
     const g = this.game;
     if (k === 'sensitivity') g.cam.sens = 0.0022 * v;
     if (k === 'fov') g.cam.fov = v;
+    if (k === 'timeScale') g.atmosphere?.setTimeScale?.(v);
+    if (k === 'weather') g.atmosphere?.setWeather?.(v);
     // volume / music: the audio system reads game.settings every frame; showFps / minimapRotate: the HUD does
   }
 
