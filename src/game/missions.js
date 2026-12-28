@@ -1,11 +1,14 @@
 // Missions: a small framework (start markers, objectives, timers, pass / fail with rewards) and
-// three short missions around campus. Walk into a glowing marker to start one.
+// three short side jobs around campus. Walk into a glowing marker to start one.
+// The story (PAPER TRAIL, src/story/) is created here too and shares the update and the blips:
+// game.story is the Story system (progress, cutscenes, phone calls, the story missions).
 //   Chai Run          carry a chai from the Khoka to SDSB before the timer runs out, without spilling it
 //   Parking Wars      steal a particular car from the hostel parking and deliver it to the Sports Complex
 //   Exam Day Escape   get from M5 to the Library before 9:00 with campus security after you
 import * as THREE from 'three';
 import { flatToRing, closestOnSegment, ringCentroid } from '../core/geom.js';
 import { posOf } from '../ui/mapdata.js';
+import { Story } from '../story/story.js';
 
 const GOLD = '#f0c25a', DEST = '#ffd84a', TARGET = '#e0463c';
 
@@ -258,9 +261,11 @@ export default class Missions {
     this.passed = new Set();
     this.cooldown = 0;
     this.extra = []; // markers of the active mission
+    this.story = new Story(game);
+    game.story = this.story;
   }
 
-  init(game) {
+  async init(game) {
     for (const m of this.list) {
       m.setup(game.world);
       m.startMarker = makeMarker(GOLD);
@@ -294,21 +299,26 @@ export default class Missions {
         self.box.innerHTML = `<div class="mt">${self.active?.title || ''}</div><div class="ms">${html}</div>`;
       },
     };
+    await this.story.init(game);
   }
 
   /** Blips for the minimap and the map. */
   blips() {
+    const story = this.story?.blips() || [];
+    if (this.story?.run) return story;
     if (this.active) {
       const out = this.extra.map((e) => ({ x: e.x, z: e.z, kind: 'mission', color: e.color, letter: '★' }));
       return out.concat(this.active.blips?.() || []);
     }
-    return this.list.filter((m) => m.available(this.game)).map((m) => ({ x: m.start.x, z: m.start.z, kind: 'mission', color: GOLD, letter: m.letter, label: m.title }));
+    return this.list.filter((m) => m.available(this.game)).map((m) => ({ x: m.start.x, z: m.start.z, kind: 'mission', color: GOLD, letter: m.letter, label: m.title })).concat(story);
   }
 
   update(dt, game) {
     const t = performance.now() / 1000;
+    this.story?.update(dt, game);
+    const storyBusy = !!this.story?.run;
     for (const m of this.list) {
-      const on = !this.active && m.available(game);
+      const on = !this.active && !storyBusy && m.available(game);
       m.startMarker.visible = on;
       if (on) m.startMarker.userData.mat.uniforms.time.value = t;
     }
@@ -317,7 +327,7 @@ export default class Missions {
     if (game.state === 'title') return;
 
     if (!this.active) {
-      if (game.state !== 'play' || game.player.dead || this.cooldown > 0) return;
+      if (storyBusy || game.state !== 'play' || game.player.dead || this.cooldown > 0) return;
       const p = game.player.pos;
       for (const m of this.list) {
         if (!m.available(game)) continue;
