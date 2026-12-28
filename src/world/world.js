@@ -5,6 +5,8 @@ import { buildGround } from './ground.js';
 import { buildBuildings, columnMesh, edgeDist } from './buildings.js';
 import { buildTrees } from './trees.js';
 import { buildProps } from './props.js';
+import { buildGrass } from './grass.js';
+import { buildDecals } from './decals.js';
 import { CollisionWorld } from '../core/collision.js';
 import { flatToRing, pointInRing, ringCentroid } from '../core/geom.js';
 import { solarTexture } from '../core/textures.js';
@@ -16,7 +18,13 @@ export async function loadWorld(scene, renderer, onProgress = () => {}, quality 
   await frame();
   const world = { data, collision: new CollisionWorld(), campusRing: flatToRing(data.campus) };
   world.inCampus = (x, z) => pointInRing(x, z, world.campusRing);
-  scene.add(buildGround(data));
+  const ground = buildGround(data);
+  // manholes, stains, cracks and patches on the roads (medium and up)
+  if (((typeof window !== 'undefined' && window.__lumsQuality) || 'medium') !== 'low') {
+    const decals = buildDecals(data);
+    if (decals) ground.add(decals);
+  }
+  scene.add(ground);
   onProgress(0.4, 'Raising the brick');
   await frame();
   const b = buildBuildings(data, renderer.capabilities.getMaxAnisotropy());
@@ -36,6 +44,8 @@ export async function loadWorld(scene, renderer, onProgress = () => {}, quality 
   for (const tr of t.trunks) world.collision.addCircle(tr.x, tr.z, tr.r, 99);
   world.trunks = t.trunks;
   world.treeGroup = t.group;
+  // grass blades round the camera on high and ultra (sky.js moves them with the camera)
+  world.grass = buildGrass(data, scene, (typeof window !== 'undefined' && window.__lumsQuality) || 'medium');
   scene.add(solarArrays(data));
   onProgress(0.75, 'Setting out benches');
   await frame();
@@ -49,7 +59,7 @@ export async function loadWorld(scene, renderer, onProgress = () => {}, quality 
   const chunks = [];
   for (const g of statics) chunks.push(...chunkify(g));
   world.pickables = chunks.filter((c) => c.userData.ranges);
-  world.streamer = new Streamer(chunks, quality.draw, quality.shadow);
+  world.streamer = new Streamer(chunks, quality.draw, quality.shadow, quality.lod);
   return world;
 }
 
