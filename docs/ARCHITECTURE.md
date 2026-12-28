@@ -25,7 +25,9 @@ hand-curated ───────────────> data/buildings.json 
 |---|---|
 | `src/main.js` | Renderer, scene, loading screen, starts the `Game`. |
 | `src/core/` | Engine pieces with no game rules: `physics.js` (Rapier world, static campus colliders, rays, blasts), `collision.js` (fast 2D grid used by the camera and spawning), `input.js` (keyboard, mouse, gamepad, bindings), `textures.js` (procedural canvas textures), `geom.js`. |
-| `src/world/` | Builds the place from `campus.json`: `ground.js`, `buildings.js` + `styles.js`, `trees.js`, `props.js`, `sky.js` (real sun position for Lahore), `world.js` (assembles everything). |
+| `src/world/` | Builds the place from `campus.json`: `ground.js`, `buildings.js` + `styles.js`, `surface.js` (CC0 photo PBR materials laid on in world space, rain wetness and puddles, lit windows), `trees.js` + `foliage.js` (species leaf atlases, wind, far versions), `grass.js` (blades, high and ultra), `decals.js` (road wear), `props.js`, `sky.js` (HDRI skies turned to the real Lahore sun, day-night clock, weather, rain, lamp light pools, reflection map), `world.js` (assembles everything). Textures in `public/textures/`, skies in `public/hdri/`. |
+| `src/story/` | The story (see [STORY.md](STORY.md)): `script/` (cast and lines), `cutscene.js` (director), `voice.js`, `phone.js`, `runner.js` (mission steps), `actors.js`, `places.js`, `ui.js`, `story.js` (`game.story`). Voices in `public/audio/voice/`, rendered by `scripts/voice/`. |
+| `src/minigames/` | Cricket, penalties, basketball and carrom for `src/game/minigames.js` (see [MINIGAMES.md](MINIGAMES.md)). |
 | `src/player/` | `character.js` (procedural, animated person, and the playable `CAST`), `player.js` (on-foot movement through Rapier's character controller), `camera.js` (third-person follow camera). |
 | `src/game/` | `game.js` (loop and wiring) plus one file per system (below). |
 | `src/vehicles/` | Vehicle dynamics: `vehicle.js` (cars and bikes: raycast suspension, tyres, drivetrain), `heli.js` (helicopter flight model and assists), `heli-model.js`, `heli-ai.js` (helipad, security helicopter), `models.js` (bikes, rickshaw, cart, and the entry point `buildModel`), `car-model.js` (cars: lofted bodies, projected lamps and grilles, per-style detail maps, far LOD), `look.js` (shared materials and trim atlas, lamp textures, wheels, plates, the vehicles' sky reflection map), `specs.js`. `node scripts/sim-vehicles.mjs` and `node scripts/sim-heli.mjs` check them against published figures. |
@@ -34,7 +36,7 @@ hand-curated ───────────────> data/buildings.json 
 
 ## Systems
 
-A system is `src/game/<name>.js` with a default-exported class. `Game.init()` loads, in this order, any of: `audio`, `effects`, `vehicles`, `weapons`, `peds`, `wanted`, `hud`, `menu`, `wheel`, `switcher`, `missions`, `save`, constructs it with `new System(game)`, stores it as `game.<name>`, then calls `await init(game)`. Each frame the game calls `update(dt, game)` on every system, moves the player, steps physics, then `lateUpdate(dt, game)`, moves the camera, renders, and calls `afterRender(dt, game)`. `dt` is already scaled by `game.timeScale` (slow motion in the wheels).
+A system is `src/game/<name>.js` with a default-exported class. `Game.init()` loads, in this order, any of: `audio`, `effects`, `vehicles`, `weapons`, `peds`, `wanted`, `hud`, `menu`, `wheel`, `switcher`, `missions`, `save`, `cheats`, `minigames`, `interiors`, constructs it with `new System(game)`, stores it as `game.<name>`, then calls `await init(game)`. Each frame the game calls `update(dt, game)` on every system, moves the player, steps physics, then `lateUpdate(dt, game)`, moves the camera, renders, and calls `afterRender(dt, game)`. `dt` is already scaled by `game.timeScale` (slow motion in the wheels).
 
 Systems talk through `game.<other>?.method()` and must cope with the other system being absent.
 
@@ -43,13 +45,13 @@ Systems talk through `game.<other>?.method()` and must cope with the other syste
 | Field | Meaning |
 |---|---|
 | `renderer, scene, camera` | three.js |
-| `atmosphere` | `set(hour)`, `hour`, `clock()`, `night` (0..1), `sun` (DirectionalLight) |
+| `atmosphere` | `set(hour)`, `hour`, `clock()`, `night` (0..1), `sun` (DirectionalLight), `setWeather('clear' \| 'smog' \| 'rain' \| 'auto', instant)`, `weather`, `setTimeScale(k)`, `envMap` (high and ultra). Settings `timeScale` and `weather`. |
 | `world` | `data` (campus.json), `collision` (2D grid: `inside(x,y,z)`, `resolve(x,z,r)`), `places` ([{name, kind, c:[x,z], ring?}]), `inCampus(x,z)`, `pickables`, `props` ({lamps, benches, bins, tables}), `campusRing`, `lamps`, `lampGlowMat` |
 | `physics` | see below |
 | `input` | `is(action)`, `hit(action)` (pressed this frame), `up(action)`, `move()` → {x,y}, `look()`, `fire()`, `aim()`, `mouse.wheel`, `lock()`, `unlock()`, `locked`. Actions in `BINDINGS` (`src/core/input.js`). |
 | `cam` | FollowCamera: `yaw`, `pitch`, `shake` (set > 0 to shake), `update(...)` |
 | `players`, `current`, `player` | The three playable characters; `player` is the one you control. |
-| `state` | `'title' \| 'play' \| 'paused' \| 'wheel' \| 'switching' \| 'dead' \| 'cutscene'`. The player only moves in `'play'` (and `'wheel'`, without input). |
+| `state` | `'title' \| 'play' \| 'paused' \| 'wheel' \| 'switching' \| 'dead' \| 'cutscene' \| 'minigame'`. The player only moves in `'play'` (and `'wheel'`, without input). |
 | `timeScale` | 1 normally; wheels set ~0.25. |
 | `stats` | Counters shown in the menu (distanceFoot, distanceDriven, shots, hits, kills, carsStolen, crashes, explosions, deaths, busted, playTime, maxStars, jumps). |
 | `cash` | Money, in rupees. |
@@ -71,7 +73,7 @@ Systems talk through `game.<other>?.method()` and must cope with the other syste
 
 `pos` (Vector3, feet), `vel`, `heading`, `speed`, `grounded`, `health` (0-100), `armour` (0-100), `stamina`, `vehicle` (null or the Vehicle being driven), `dead`, `char` (Character), `obj` (root Object3D), `body`/`collider` (kinematic capsule), `setEnabled(bool)`, `place(x, z, heading, y)`, `hurt(n)`, `def` (`{id, name, tag, blurb, look}`).
 
-`Character` (`src/player/character.js`): `root`, `hold(mesh)` puts a mesh in the right hand, `animate(dt, {speed, air, aiming, aimPitch, driving, twoHanded})`, body pivots `hips, spine, neck, head, arms[{shoulder, elbow, hand}], legs[{hip, knee}]`.
+`Character` (`src/player/character.js`): `root`, `hold(mesh)` puts a mesh in the right hand, `animate(dt, {speed, air, aiming, aimPitch, driving, twoHanded})`, body pivots `hips, spine, neck, head, arms[{shoulder, elbow, hand}], legs[{hip, knee}]`. Bodies are CC0 MakeHuman meshes on the base rig (`meshes`, `faceMesh` with expression morphs, `bones` Map, `eyes`). Faces: `talk(on, intensity)`, `say(audio | seconds)` → Promise (lip sync), `lookAt(target)`, `expression(name)`, `blink()`, `prop('phone')`. Gesture clips for `play(name)` include `talkGesture1..3`, `point`, `shrug`, `facepalm`, `thinking`, `checkPhone`, `phoneCall`, `sitTable`. Looks with `hd: true` get the detailed face for close-ups.
 
 ## Interiors
 
