@@ -30,6 +30,7 @@ hand-curated ───────────────> data/buildings.json 
 | `src/game/` | `game.js` (loop and wiring) plus one file per system (below). |
 | `src/vehicles/` | Vehicle dynamics: `vehicle.js` (cars and bikes: raycast suspension, tyres, drivetrain), `heli.js` (helicopter flight model and assists), `heli-model.js`, `heli-ai.js` (helipad, security helicopter), `models.js` (bikes, rickshaw, cart, and the entry point `buildModel`), `car-model.js` (cars: lofted bodies, projected lamps and grilles, per-style detail maps, far LOD), `look.js` (shared materials and trim atlas, lamp textures, wheels, plates, the vehicles' sky reflection map), `specs.js`. `node scripts/sim-vehicles.mjs` and `node scripts/sim-heli.mjs` check them against published figures. |
 | `src/ui/` | `style.css`, `settings.js`. |
+| `src/interiors/` | Enterable interiors for `src/game/interiors.js`: `kit.js` (builder, materials, layer), `furniture.js`, `textures.js`, `doors.js` (front doors on the outlines), one file per room. See [INTERIORS.md](INTERIORS.md). |
 
 ## Systems
 
@@ -71,6 +72,12 @@ Systems talk through `game.<other>?.method()` and must cope with the other syste
 `pos` (Vector3, feet), `vel`, `heading`, `speed`, `grounded`, `health` (0-100), `armour` (0-100), `stamina`, `vehicle` (null or the Vehicle being driven), `dead`, `char` (Character), `obj` (root Object3D), `body`/`collider` (kinematic capsule), `setEnabled(bool)`, `place(x, z, heading, y)`, `hurt(n)`, `def` (`{id, name, tag, blurb, look}`).
 
 `Character` (`src/player/character.js`): `root`, `hold(mesh)` puts a mesh in the right hand, `animate(dt, {speed, air, aiming, aimPitch, driving, twoHanded})`, body pivots `hips, spine, neck, head, arms[{shoulder, elbow, hand}], legs[{hip, knee}]`.
+
+## Interiors
+
+`src/game/interiors.js` (`game.interiors`) makes six buildings enterable: `pdc`, `library`, `academic`, `sse-atrium`, `hostel-room` and `masjid`. Each interior is a pocket built lazily high above its building (y = 300 m + 30 m × index) with its own colliders and lights. It renders on its own layer (7), so while you are inside, the camera draws only the interior. The follow camera's collision is swapped for the interior's walls. Being inside is decided from the player's position, so saves, character switches and respawns need no special handling.
+
+API: `list`, `current`, `enter(id, spot?, {fade})`, `exit({fade})`, `spot(id, name)` / `spot('id.name')` → `{x, y, z, heading}`, `onEnter(cb)`, `onExit(cb)`, `inside(id?)`, `doors`. In the Masjid, weapons are holstered and the wanted level is frozen. Details, named spots and the research behind each room are in [INTERIORS.md](INTERIORS.md).
 
 ## Startup, saves and sign-in
 
