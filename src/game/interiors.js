@@ -167,7 +167,7 @@ export default class Interiors {
     pocket.group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
     for (const pp of pocket.people) {
       g.scene.remove(pp.char.root);
-      for (const m of pp.char.meshes) m.geometry.dispose();
+      // body geometry is shared by every character: keep it
       pp.char.material?.dispose?.();
       pp.char.mixer.stopAllAction();
     }
