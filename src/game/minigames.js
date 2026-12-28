@@ -225,7 +225,9 @@ export default class Minigames {
       const o = new Overlay(def.name);
       o.board(`<div class="t">${def.name}</div><div class="row">${this.bestLine(id)}</div>`);
       o.help('<kbd>W</kbd><kbd>S</kbd> choose · <kbd>Enter</kbd> play · <kbd>Esc</kbd> back');
+      this.modeMenu = o;
       const mode = await o.menu(def.name.toUpperCase(), this.blurb(id), def.modes);
+      this.modeMenu = null;
       o.dispose();
       if (!mode) { this.starting = false; g.state = prev === 'minigame' ? 'play' : prev; document.body.classList.remove('mg-on'); return null; }
       opts = { ...opts, mode };
@@ -362,6 +364,7 @@ export default class Minigames {
   /** Leave the running game (no rewards). */
   quit() {
     this.closePause();
+    this.modeMenu?.closeMenu?.(); // still choosing a mode
     if (this.active) this.active.quit = true;
     this.quitNow?.();
   }
