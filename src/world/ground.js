@@ -4,12 +4,15 @@
 import * as THREE from 'three';
 import { grassTexture, dirtTexture, pavingTexture, paverTexture, footwayTexture, courtTileTexture, asphaltTexture, turfTexture, waterTexture, brickTexture, cityTexture, makeTex, rng } from '../core/textures.js';
 import { flatToRing, ringCentroid, closestOnSegment } from '../core/geom.js';
+import { worldPBR, waterRipples } from './surface.js';
 
 const LAYER = { base: 0, campus: 0.02, field: 0.03, wood: 0.035, grass: 0.04, plaza: 0.05, parking: 0.06, pitch: 0.07, track: 0.075, water: 0.08, pool: 0.085, road: 0.1, roadLine: 0.115, path: 0.12 };
 
 function std(tex, repeatMetres, opts = {}) {
   const m = new THREE.MeshStandardMaterial({ map: tex.map, bumpMap: tex.bump, bumpScale: opts.bump ?? 0.6, roughness: opts.rough ?? 0.95, color: opts.color ?? 0xffffff, polygonOffset: true, polygonOffsetFactor: -(opts.order || 1), polygonOffsetUnits: -(opts.order || 1) });
   m.userData.repeat = repeatMetres;
+  // above 'low': a photo texture in world space (src/world/surface.js); the canvas stays the fallback
+  if (opts.real) worldPBR(m, opts.real.key, { ground: true, ...opts.real });
   return m;
 }
 
@@ -111,32 +114,37 @@ export function buildGround(data) {
   group.name = 'ground';
   const grass = grassTexture();
   const fw = footwayTexture();
+  // photo textures (public/textures/LICENSE.md), tinted to the colours measured from campus photos
+  // (reference/campus-notes.md): lawn #718239, pavers #9e9488, asphalt #4a4a48
   const M = {
-    base: std(dirtTexture(12, '#a89880'), 12, { order: 1 }),
+    base: std(dirtTexture(12, '#a89880'), 12, { order: 1, real: { key: 'dust', tint: '#9c8c74', rough: [0.75, 1.0], macro: 0.9, normal: 0.8 } }),
     // campus is hard-paved by default: grey interlocking concrete pavers #9e9488 (campus-notes.md)
-    campus: std(paverTexture(51), 2, { order: 2, bump: 0.8 }),
-    grass: std(grass, 7, { order: 3 }),
-    field: std(dirtTexture(22, '#8e8a5c'), 10, { order: 3 }),
-    wood: std(grass, 7, { order: 3, color: 0xb4b8a0 }),
+    campus: std(paverTexture(51), 2, { order: 2, bump: 0.8, real: { key: 'pavers', tint: '#948a7e', rough: [0.55, 0.95], macro: 0.6 } }),
+    grass: std(grass, 7, { order: 3, real: { key: 'grass', tint: '#58702c', rough: [0.75, 1.0], macro: 0.9, normal: 0.8, ground: false } }),
+    field: std(dirtTexture(22, '#8e8a5c'), 10, { order: 3, real: { key: 'grass_leafy', tint: '#7d7a4e', rough: [0.75, 1.0], macro: 1.0, ground: false } }),
+    wood: std(grass, 7, { order: 3, color: 0xb4b8a0, real: { key: 'grass_leafy', tint: '#5f6638', rough: [0.75, 1.0], macro: 1.0, ground: false } }),
     // mapped plazas: grey/white tiles in red-brick bands (Academic Block court, PDC terrace)
-    plaza: std(courtTileTexture(52), 3, { order: 4, bump: 0.6 }),
-    parking: std(asphaltTexture(41), 6, { order: 5, color: 0xd5d2cc }),
-    pitch: std(turfTexture(), 12, { order: 6 }),
-    track: std(dirtTexture(23, '#a0583c'), 6, { order: 6 }),
+    plaza: std(courtTileTexture(52), 3, { order: 4, bump: 0.6, real: { key: 'concrete', mode: 'detail', rough: [0.45, 0.9], macro: 0.4, normal: 0.6 } }),
+    parking: std(asphaltTexture(41), 6, { order: 5, color: 0xd5d2cc, real: { key: 'asphalt', tint: '#58575a', rough: [0.55, 1.0], macro: 0.6 } }),
+    pitch: std(turfTexture(), 12, { order: 6, real: { key: 'grass', tint: '#4e702a', rough: [0.75, 1.0], macro: 0.7, normal: 0.6, ground: false } }),
+    track: std(dirtTexture(23, '#a0583c'), 6, { order: 6, real: { key: 'dirt', tint: '#9a5a3e', rough: [0.7, 1.0], macro: 0.5 } }),
     water: new THREE.MeshStandardMaterial({ map: waterTexture().map, roughness: 0.15, metalness: 0.1, color: 0x9fb2a4, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -7 }),
     pool: new THREE.MeshStandardMaterial({ color: 0x3fa7c9, roughness: 0.1, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }),
-    road: std(asphaltTexture(14), 8, { order: 8 }),
-    roadLine: new THREE.MeshStandardMaterial({ color: 0xeeeeea, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -9, polygonOffsetUnits: -9 }),
+    road: std(asphaltTexture(14), 8, { order: 8, real: { key: 'asphalt', tint: '#404042', rough: [0.5, 1.0], macro: 0.7 } }),
+    // paint worn by tyres: the asphalt photo shows through as grime and grain
+    roadLine: worldPBR(new THREE.MeshStandardMaterial({ color: 0xeeeeea, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -9, polygonOffsetUnits: -9 }), 'asphalt', { mode: 'detail', tintMul: 0.9, rough: [0.45, 0.85], macro: 0.5, normal: 0.5, ground: true }),
     // walkways: buff-grey pavers with red edge bands, u across the path
-    path: std(fw, 2, { order: 10, bump: 1.0 }),
+    path: std(fw, 2, { order: 10, bump: 1.0, real: { key: 'pavers', mode: 'detail', rough: [0.5, 0.95], macro: 0.4 } }),
     // brick-paved lanes (older hostel and faculty paths)
-    brick: std(pavingTexture(13), 2, { order: 10, bump: 1.2 }),
-    dirtpath: std(dirtTexture(24, '#a58d6c'), 4, { order: 10 }),
+    brick: std(pavingTexture(13), 2, { order: 10, bump: 1.2, real: { key: 'brickpave', tint: '#8f5038', rough: [0.6, 1.0], macro: 0.5 } }),
+    dirtpath: std(dirtTexture(24, '#a58d6c'), 4, { order: 10, real: { key: 'dirt', tint: '#a08a6a', rough: [0.75, 1.0], macro: 0.6 } }),
     court: new THREE.MeshStandardMaterial({ color: 0x3b6f8f, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -7 }),
-    clay: std(dirtTexture(25, '#b49a72'), 4, { order: 8 }),
-    kerb: new THREE.MeshStandardMaterial({ color: 0xb3ada2, roughness: 0.9 }),
+    clay: std(dirtTexture(25, '#b49a72'), 4, { order: 8, real: { key: 'dirt', tint: '#b09670', rough: [0.7, 1.0], macro: 0.3 } }),
+    kerb: worldPBR(new THREE.MeshStandardMaterial({ color: 0xb3ada2, roughness: 0.9 }), 'concrete', { mode: 'detail', rough: [0.6, 0.95], macro: 0.3, normal: 0.8 }),
   };
+  worldPBR(M.court, 'concrete', { mode: 'detail', rough: [0.6, 0.9], macro: 0.2, normal: 0.4, ground: true });
   M.water.map.repeat.set(1, 1);
+  waterRipples(M.water);
 
   // the base plane: DHA dust and plots out to the horizon
   const base = new THREE.PlaneGeometry(16000, 16000);
@@ -438,8 +446,8 @@ function boundaryWall(data) {
   g.name = 'boundary';
   const ring = flatToRing(data.campus);
   const brick = brickTexture(19);
-  const wallMat = new THREE.MeshStandardMaterial({ map: brick.map, bumpMap: brick.bump, bumpScale: 1.2, roughness: 0.95, side: THREE.DoubleSide });
-  const capMat = new THREE.MeshStandardMaterial({ color: 0xcfc6b5, roughness: 0.8 });
+  const wallMat = worldPBR(new THREE.MeshStandardMaterial({ map: brick.map, bumpMap: brick.bump, bumpScale: 1.2, roughness: 0.95, side: THREE.DoubleSide }), 'brick_a', { tint: '#a05a38', rough: [0.72, 1.0], macro: 0.5 });
+  const capMat = worldPBR(new THREE.MeshStandardMaterial({ color: 0xcfc6b5, roughness: 0.8 }), 'concrete', { mode: 'detail', rough: [0.6, 0.95], normal: 0.6 });
   const H = 2.7, T = 0.35;
   const gates = data.gates;
   const nearGate = (x, z) => gates.find((gt) => Math.hypot(gt.x - x, gt.z - z) < gt.w / 2 + 0.5);
