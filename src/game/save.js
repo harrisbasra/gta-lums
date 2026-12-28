@@ -4,7 +4,7 @@
 //
 // A save is { id, v, savedAt (ms), summary {character, charId, place, cash, playTime, missions, thumb (small JPEG data URL)},
 // data {current, players [{x, y, z, heading, health, armour}], weapons {inventory, current}, cash,
-// stats, missions {passed [ids], passedCount}, wanted (always 0), hour, settings} }.
+// stats, missions {passed [ids], passedCount}, story {passed [ids], pending [call ids]}, wanted (always 0), hour, settings} }.
 //
 // API: slots() (cards in display order), get(id), latest(), write(id), load(id), loadWithFade(id),
 // remove(id), canSave() -> '' or the reason it cannot, cloud (Cloud), tabGame(main, menu).
@@ -151,6 +151,7 @@ export default class Save {
       cash: Math.round(g.cash),
       stats: { ...g.stats },
       missions: { passed: [...(g.missions?.passed || [])], passedCount: g.missions?.passedCount ?? 0 },
+      story: g.story?.serialize?.() ?? null, // story progress (src/story/story.js)
       wanted: 0,
       hour: r2(g.atmosphere.hour),
       settings: { ...g.settings },
@@ -223,6 +224,7 @@ export default class Save {
       g.missions.passed = new Set(data.missions.passed || []);
       g.missions.passedCount = data.missions.passedCount | 0;
     }
+    g.story?.restore?.(data.story || null);
     this.lastPassed = g.missions?.passedCount ?? 0;
     if (Number.isFinite(data.hour)) g.atmosphere.set(data.hour);
     if (data.settings) {
