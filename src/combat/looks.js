@@ -2,11 +2,15 @@
 // kameez and kurtas; women in kurtis with jeans, shalwar kameez with dupattas, tops and jeans,
 // many in hijabs; campus security in a navy uniform and cap; Punjab Police Elite Force in black.
 // Outfits and hair cuts are the parts baked into public/models/people_*.glb (see
-// src/player/character.js). Skin tones span the range seen across Pakistan (guesses from photos).
+// src/player/character.js). Skin tones span the range seen across Punjab, light wheatish to deep
+// brown (guesses from photos of students, sampled in daylight, not in shade).
 import { pick, rand } from './util.js';
 
-const SKIN = ['#7a4b31', '#8d5a3b', '#9c6b4a', '#a97a56', '#b07c58', '#b5865f', '#c49a74', '#d1a986', '#c79c7a', '#be8f69'];
+const SKIN = ['#dcb89c', '#d4ad8f', '#cba283', '#c19677', '#b88c6d', '#ad8163', '#a27659', '#956b50', '#875f46', '#77533e'];
+// most students sit in the middle of that range
+const skinTone = () => SKIN[Math.min(SKIN.length - 1, Math.max(0, Math.round(3.6 + (Math.random() + Math.random() + Math.random() - 1.5) * 3.2)))];
 const HAIR = ['#0f0c0a', '#16110d', '#1c1612', '#241a12', '#2e2118', '#3a2a1c'];
+const WATCH = ['#1b1b1d', '#c9c9cc', '#6b4a2f', '#c9a66b', '#2a3a55'];
 const DENIM = ['#2d3f5c', '#39455a', '#1f2a3a', '#4a5a75', '#28303d', '#5a6a80'];
 const CHINO = ['#b9a888', '#6b6150', '#3c3f44', '#8a7d68', '#2b2f36'];
 const TEE = ['#e8e4dc', '#1f1f22', '#8b1e2b', '#2f5f8a', '#3d6b45', '#d9a441', '#6a4c93', '#c5532f', '#7a8794', '#f0c8c8', '#204060', '#9a2f5f'];
@@ -22,7 +26,9 @@ const BAGS = ['#2b2b2b', '#3a4a5a', '#5a3a2a', '#1f3a2a', '#6a1f2a', '#3a3f4a', 
 export function civilianLook() {
   const female = Math.random() < 0.45;
   const staff = Math.random() < 0.15; // faculty, admin, cleaners, the chai wala
-  const L = { female, staff, skin: pick(SKIN), hair: pick(HAIR), shoes: pick(SHOES), bag: staff ? null : pick(BAGS) };
+  const L = { female, staff, skin: skinTone(), hair: pick(HAIR), shoes: pick(SHOES), bag: staff ? null : pick(BAGS) };
+  if (Math.random() < (staff ? 0.6 : 0.35)) L.watch = pick(WATCH);
+  L.brows = Math.random() < 0.5 ? 0 : 1;
   if (female) {
     L.height = rand(1.52, 1.7);
     L.build = rand(0.92, 1.0);
@@ -47,8 +53,8 @@ export function civilianLook() {
       L.pants = pick(DENIM);
     }
     // prints on most kameez and kurtis: dots, stripes, checks or a border
-    if (L.outfit !== 'top' && Math.random() < 0.6) { L.pattern = pick(['dots', 'stripes', 'check', 'block']); L.print = pick(PRINT); }
-    L.hairCut = Math.random() < 0.7 ? 'long' : 'buns';
+    if (L.outfit !== 'top' && Math.random() < 0.6) { L.pattern = pick(['dots', 'stripes', 'check', 'block', 'paisley', 'paisley']); L.print = pick(PRINT); }
+    L.hairCut = pick(['long01', 'long01', 'ponytail01', 'ponytail01', 'braid01', 'bob01']);
     if (Math.random() < 0.38) L.hijab = pick(HIJAB);
     L.glasses = Math.random() < 0.18;
   } else {
@@ -75,11 +81,13 @@ export function civilianLook() {
       L.pants = Math.random() < 0.75 ? pick(DENIM) : pick(CHINO);
       if (Math.random() < 0.25) { L.pattern = 'stripes'; L.print = pick(PRINT); }
     }
-    L.beard = Math.random() < (staff ? 0.6 : 0.4);
+    // beards: full or short, or stubble (most students), clean shaven
+    const b = Math.random();
+    L.beard = b < (staff ? 0.45 : 0.25) ? 'full' : b < (staff ? 0.6 : 0.5) ? 'short' : b < 0.8 ? 'stubble' : false;
     L.glasses = Math.random() < 0.2;
-    L.hairCut = Math.random() < 0.5 ? 'parted' : 'buzzed';
+    L.hairCut = pick(['short02', 'short02', 'short04', 'short01', 'short03']);
     if (Math.random() < (staff ? 0.12 : 0.03)) { L.hairStyle = 'bald'; L.hairCut = null; }
-    if (Math.random() < 0.07) { L.cap = true; L.capColor = pick(['#1f1f1f', '#8b1e2b', '#2f5f8a', '#e8e4dc']); L.hairCut = 'buzzed'; }
+    if (Math.random() < 0.07) { L.cap = true; L.capColor = pick(['#1f1f1f', '#8b1e2b', '#2f5f8a', '#e8e4dc']); L.hairCut = 'short04'; }
   }
   return L;
 }
@@ -87,15 +95,15 @@ export function civilianLook() {
 /** Campus security: navy short-sleeved shirt, trousers, boots and a peaked cap (a guess from photos). */
 export function guardLook() {
   return {
-    sex: 'm', outfit: 'guard', skin: pick(SKIN), hair: pick(HAIR), shirt: '#2f3d55', pants: '#262d3b', shoes: '#151515', sole: '#101010',
-    hairCut: 'buzzed', cap: true, capColor: '#1d2433', beard: Math.random() < 0.55, bag: null, height: rand(1.68, 1.84), build: rand(1.0, 1.08),
+    sex: 'm', outfit: 'guard', skin: skinTone(), hair: pick(HAIR), shirt: '#2f3d55', pants: '#262d3b', shoes: '#151515', sole: '#101010',
+    hairCut: 'short04', cap: true, capColor: '#1d2433', beard: Math.random() < 0.55 ? 'full' : 'stubble', bag: null, watch: '#1b1b1d', height: rand(1.68, 1.84), build: rand(1.0, 1.08),
   };
 }
 
 /** Punjab Police Elite Force: black fatigues and cap. */
 export function eliteLook() {
   return {
-    sex: 'm', outfit: 'guard', skin: pick(SKIN), hair: pick(HAIR), shirt: '#161616', pants: '#141414', shoes: '#0e0e0e', sole: '#0a0a0a',
-    hairCut: 'buzzed', cap: true, capColor: '#0d0d0d', beard: Math.random() < 0.5, bag: null, height: rand(1.72, 1.86), build: rand(1.02, 1.1),
+    sex: 'm', outfit: 'guard', skin: skinTone(), hair: pick(HAIR), shirt: '#161616', pants: '#141414', shoes: '#0e0e0e', sole: '#0a0a0a',
+    hairCut: 'short04', cap: true, capColor: '#0d0d0d', beard: Math.random() < 0.5 ? 'short' : 'stubble', bag: null, height: rand(1.72, 1.86), build: rand(1.02, 1.1),
   };
 }
