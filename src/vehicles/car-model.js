@@ -22,7 +22,7 @@
 // Vehicle-local frame: x right, y up, z back (forward is -z), ground at y = 0, origin midway between
 // the axles. Pakistan drives on the left, so cars are right-hand drive: the driver sits at +x.
 import * as THREE from 'three';
-import { HAS_DOM, mats, paintMaterial, lampMaterials, plateMaterial, wheelObject, WHEELS, inCell, mergeParts, roundedBox, lampRect, patRect, cellUV } from './look.js';
+import { HAS_DOM, mats, paintMaterial, lampMaterial, plateMaterial, wheelObject, WHEELS, inCell, mergeParts, roundedBox, lampRect, patRect, cellUV, lampChannel, LAMP_CH } from './look.js';
 
 const lerp = THREE.MathUtils.lerp;
 const clamp = THREE.MathUtils.clamp;
@@ -67,50 +67,63 @@ const STYLES = {
     head: { tex: 'mehranH', shape: [[0.47, 0.395], [0.88, 0.395], [0.88, 0.475], [0.47, 0.475]] },
     grille: { pat: 'slats', shape: [[0, 0.4], [0.43, 0.4], [0.43, 0.47], [0, 0.47]] },
     tail: { tex: 'mehranT', shape: [[0.76, 0.40], [0.95, 0.40], [0.95, 0.57], [0.76, 0.57]] },
-    indicator: [[0.6, 0.345], [0.75, 0.345], [0.75, 0.375], [0.6, 0.375]],
-    plateF: 0.25, plateR: 0.45, wheel: 'steel', handles: 'black', seals: 'black', blackPillar: false, wipers: 2,
+    indF: [[0.6, 0.345], [0.75, 0.345], [0.75, 0.375], [0.6, 0.375]],
+    indR: [[0.765, 0.435], [0.945, 0.435], [0.945, 0.475], [0.765, 0.475]], rev: [[0.765, 0.405], [0.945, 0.405], [0.945, 0.433], [0.765, 0.433]],
+    plateF: 0.25, plateR: 0.45, wheel: 'steel', handles: 'black', mirrors: 'black', seals: 'black', blackPillar: false, wipers: 2,
   },
-  // Suzuki Alto (8th gen, 2019-): tall hatch, short sloping bonnet, big swept lamps reaching up the
-  // bonnet corners, small chrome bar, wide black lower grille, vertical tail lamps, wheel covers.
+  // Suzuki Alto (8th gen HA36, Pak Suzuki 2019-): a small five-door hatch, not a box. Short sloping
+  // bonnet, windscreen steeper than a sedan's, roof that falls away behind the rear doors into a raked
+  // hatch, a thick body-coloured C-pillar with no quarter glass, belt rising towards the back, black
+  // mirrors and handles on the VXR, big swept lamps, wide black lower grille, vertical tail lamps.
+  // Traced from Pak Suzuki brochure side/front/rear views scaled to 3395 x 1475 mm.
   alto: {
-    top: [[0, 0.38], [0.005, 0.44], [0.012, 0.5], [0.025, 0.545], [0.06, 0.575], [0.14, 0.6], [0.235, 0.625], [0.42, 0.975], [0.47, 1], [0.6, 0.995], [0.86, 0.975], [0.92, 0.94], [0.965, 0.74], [0.985, 0.66], [0.995, 0.6], [1, 0.45]],
-    belt: [[0, 0.48], [0.235, 0.6], [0.26, 0.625], [0.9, 0.66], [1, 0.64]],
-    a0: 0.24, a1: 0.42, b: 0.6, c1: 0.905, c0: 0.962, pillars: [0.6], s1: 0.885,
-    doors: [[0.245, 0.592], [0.608, 0.765]], hatch: 0.955, hoodEnd: 0.235,
-    corner: [0.22, 0.12], bow: 0.02, sh: 0.03, tumble: 0.11, crown: 0.035, flare: 0.006, deckCrown: 0.035,
+    top: [[0, 0.37], [0.005, 0.43], [0.012, 0.49], [0.025, 0.535], [0.06, 0.565], [0.14, 0.595], [0.255, 0.635], [0.43, 0.975], [0.48, 1], [0.62, 0.995], [0.76, 0.975], [0.84, 0.935], [0.9, 0.86], [0.95, 0.755], [0.975, 0.70], [0.99, 0.62], [1, 0.46]],
+    belt: [[0, 0.48], [0.255, 0.62], [0.28, 0.635], [0.76, 0.665], [0.9, 0.675], [1, 0.65]],
+    a0: 0.26, a1: 0.43, b: 0.605, c1: 0.84, c0: 0.955, pillars: [0.605], s1: 0.775,
+    doors: [[0.265, 0.598], [0.612, 0.78]], hatch: 0.95, hoodEnd: 0.255,
+    corner: [0.22, 0.12], bow: 0.018, sh: 0.03, tumble: 0.12, crown: 0.03, flare: 0.006, deckCrown: 0.035,
     bumper: { f: [0.13, 0.43], r: [0.14, 0.42], wrapF: 0.09, wrapR: 0.07, intakeF: [[0, 0.18], [0.5, 0.18], [0.56, 0.33], [0, 0.33]] },
     head: { tex: 'altoH', shape: [[0.42, 0.455], [0.72, 0.45], [0.94, 0.47], [0.985, 0.52], [0.97, 0.585], [0.86, 0.575], [0.62, 0.535], [0.44, 0.505]] },
     grille: { pat: 'mesh', shape: [[0, 0.475], [0.4, 0.468], [0.41, 0.5], [0, 0.505]] },
     tail: { tex: 'altoT', shape: [[0.8, 0.5], [0.98, 0.5], [0.985, 0.72], [0.9, 0.79], [0.8, 0.79]] },
-    plateF: 0.36, plateR: 0.52, wheel: 'cover', handles: 'body', seals: 'black', blackPillar: true, wipers: 2,
+    indF: [[0.45, 0.476], [0.57, 0.474], [0.57, 0.51], [0.45, 0.505]],
+    indR: [[0.82, 0.622], [0.965, 0.622], [0.965, 0.668], [0.82, 0.668]], rev: [[0.82, 0.575], [0.965, 0.575], [0.965, 0.61], [0.82, 0.61]],
+    plateF: 0.36, plateR: 0.52, wheel: 'cover', handles: 'black', mirrors: 'black', seals: 'black', blackPillar: true, wipers: 2,
   },
   // Toyota Corolla E210 sedan: low swept nose, slim lamps with an LED line, narrow upper grille,
   // big trapezoid lower grille, coupe-like roof, short boot with a lip, slim wrap-round tail lamps.
   sedan: {
-    top: [[0, 0.39], [0.005, 0.44], [0.012, 0.49], [0.025, 0.525], [0.06, 0.555], [0.15, 0.585], [0.295, 0.645], [0.47, 0.97], [0.52, 1], [0.63, 0.99], [0.7, 0.935], [0.8, 0.74], [0.85, 0.722], [0.95, 0.705], [0.982, 0.695], [0.993, 0.64], [1, 0.48]],
-    belt: [[0, 0.5], [0.295, 0.635], [0.8, 0.705], [1, 0.69]],
-    a0: 0.3, a1: 0.47, b: 0.555, c1: 0.69, c0: 0.8, pillars: [0.555], s1: 0.725,
-    doors: [[0.305, 0.548], [0.562, 0.7]], boot: 0.815, hoodEnd: 0.29,
+    // E210: the roof peaks over the front seats and runs down a long raked rear screen to a short,
+    // high boot (deck ~0.7 m) with a lip; boot top ~0.72 H, falling at the very end (Toyota side view)
+    top: [[0, 0.39], [0.005, 0.44], [0.012, 0.49], [0.025, 0.525], [0.06, 0.555], [0.15, 0.585], [0.295, 0.645], [0.47, 0.97], [0.52, 1], [0.6, 0.993], [0.68, 0.95], [0.76, 0.84], [0.835, 0.735], [0.87, 0.725], [0.94, 0.718], [0.975, 0.712], [0.99, 0.67], [1, 0.5]],
+    belt: [[0, 0.5], [0.295, 0.635], [0.8, 0.71], [1, 0.70]],
+    a0: 0.3, a1: 0.47, b: 0.555, c1: 0.665, c0: 0.835, pillars: [0.555], s1: 0.73,
+    doors: [[0.305, 0.548], [0.562, 0.72]], boot: 0.85, hoodEnd: 0.29,
     corner: [0.42, 0.32], bow: 0.03, sh: 0.04, tumble: 0.17, crown: 0.045, flare: 0.012, deckCrown: 0.04,
     bumper: { f: [0.1, 0.44], r: [0.12, 0.47], wrapF: 0.13, wrapR: 0.11, intakeF: [[0, 0.16], [0.52, 0.16], [0.62, 0.37], [0, 0.37]], pat: 'honey', lipF: true, lowerR: true },
     head: { tex: 'sedanH', shape: [[0.34, 0.455], [0.62, 0.44], [0.86, 0.445], [0.97, 0.47], [0.995, 0.505], [0.9, 0.525], [0.62, 0.508], [0.36, 0.49]] },
     grille: { pat: 'honey', shape: [[0, 0.448], [0.33, 0.455], [0.345, 0.488], [0, 0.49]] },
     tail: { tex: 'sedanT', shape: [[0.4, 0.6], [0.8, 0.59], [0.975, 0.585], [0.99, 0.64], [0.85, 0.685], [0.42, 0.68]] },
-    plateF: 0.3, plateR: 0.5, wheel: 'corolla', handles: 'body', seals: 'black', blackPillar: true, chromeBelt: false, wipers: 2, fins: true,
+    indF: [[0.875, 0.458], [0.94, 0.47], [0.945, 0.494], [0.875, 0.498]],
+    indR: [[0.45, 0.6], [0.6, 0.598], [0.6, 0.635], [0.45, 0.637]], rev: [[0.62, 0.597], [0.78, 0.594], [0.78, 0.628], [0.62, 0.631]],
+    plateF: 0.3, plateR: 0.5, wheel: 'corolla', handles: 'body', mirrors: 'body', seals: 'black', blackPillar: true, chromeBelt: false, wipers: 2, fins: true,
   },
   // Honda Civic (11th gen, FE): long flat bonnet, slim horizontal lamps joined by a black mesh grille,
   // wide lower intake, long fastback roof into a short deck, C-shaped tail lamps.
   fastback: {
-    top: [[0, 0.39], [0.005, 0.44], [0.012, 0.485], [0.025, 0.515], [0.07, 0.545], [0.18, 0.585], [0.31, 0.64], [0.5, 0.972], [0.56, 1], [0.64, 0.985], [0.73, 0.9], [0.86, 0.72], [0.95, 0.705], [0.982, 0.695], [0.993, 0.64], [1, 0.48]],
-    belt: [[0, 0.5], [0.31, 0.63], [0.86, 0.70], [1, 0.69]],
-    a0: 0.31, a1: 0.5, b: 0.575, c1: 0.66, c0: 0.86, pillars: [0.575], s1: 0.735,
-    doors: [[0.315, 0.568], [0.582, 0.702]], boot: 0.87, hoodEnd: 0.305,
+    // FE: fastback roof, the rear screen running almost to the end, a short deck with a ducktail lip
+    top: [[0, 0.39], [0.005, 0.44], [0.012, 0.485], [0.025, 0.515], [0.07, 0.545], [0.18, 0.585], [0.31, 0.64], [0.5, 0.972], [0.56, 1], [0.63, 0.99], [0.71, 0.93], [0.8, 0.82], [0.885, 0.725], [0.94, 0.715], [0.975, 0.718], [0.99, 0.675], [1, 0.5]],
+    belt: [[0, 0.5], [0.31, 0.63], [0.86, 0.70], [1, 0.70]],
+    a0: 0.31, a1: 0.5, b: 0.575, c1: 0.645, c0: 0.885, pillars: [0.575], s1: 0.745,
+    doors: [[0.315, 0.568], [0.582, 0.73]], boot: 0.895, hoodEnd: 0.305,
     corner: [0.4, 0.3], bow: 0.025, sh: 0.04, tumble: 0.18, crown: 0.04, flare: 0.01, deckCrown: 0.035,
     bumper: { f: [0.1, 0.43], r: [0.12, 0.47], wrapF: 0.13, wrapR: 0.11, intakeF: [[0, 0.14], [0.66, 0.14], [0.72, 0.29], [0, 0.29]], pat: 'mesh', lipF: true, lowerR: true },
     head: { tex: 'civicH', shape: [[0.4, 0.462], [0.88, 0.457], [0.975, 0.47], [0.99, 0.505], [0.9, 0.515], [0.42, 0.5]] },
     grille: { pat: 'mesh', shape: [[0, 0.405], [0.36, 0.405], [0.4, 0.465], [0.405, 0.495], [0, 0.495]] },
     tail: { tex: 'civicT', shape: [[0.38, 0.655], [0.8, 0.645], [0.99, 0.64], [0.995, 0.685], [0.6, 0.695], [0.4, 0.69]] },
-    plateF: 0.3, plateR: 0.5, wheel: 'civic', handles: 'body', seals: 'black', blackPillar: true, wipers: 2, fins: true,
+    indF: [[0.89, 0.465], [0.96, 0.472], [0.965, 0.497], [0.89, 0.502]],
+    indR: [[0.42, 0.66], [0.58, 0.657], [0.58, 0.685], [0.42, 0.688]], rev: [[0.6, 0.656], [0.75, 0.653], [0.75, 0.68], [0.6, 0.684]],
+    plateF: 0.3, plateR: 0.5, wheel: 'civic', handles: 'body', mirrors: 'body', seals: 'black', blackPillar: true, wipers: 2, fins: true,
   },
   // Civic Type R (FL5): the hatchback body, wide flared arches, big honeycomb mouth, black splitter,
   // side skirts and diffuser, rear wing, black 19-inch ten-spokes with red calipers.
@@ -124,7 +137,9 @@ const STYLES = {
     head: { tex: 'civicH', shape: [[0.42, 0.462], [0.88, 0.457], [0.975, 0.47], [0.99, 0.505], [0.9, 0.515], [0.44, 0.5]] },
     grille: { pat: 'honey', shape: [[0, 0.44], [0.4, 0.445], [0.42, 0.49], [0, 0.49]] },
     tail: { tex: 'civicT', shape: [[0.42, 0.66], [0.8, 0.65], [0.99, 0.645], [0.995, 0.69], [0.6, 0.7], [0.44, 0.695]] },
-    plateF: 0.3, plateR: 0.52, wheel: 'typer', handles: 'body', seals: 'black', blackPillar: true, wipers: 2, wing: true, skirts: true, exhaust: 'triple', fins: true,
+    indF: [[0.89, 0.465], [0.96, 0.472], [0.965, 0.497], [0.89, 0.502]],
+    indR: [[0.45, 0.665], [0.6, 0.662], [0.6, 0.69], [0.45, 0.693]], rev: [[0.62, 0.661], [0.76, 0.658], [0.76, 0.685], [0.62, 0.688]],
+    plateF: 0.3, plateR: 0.52, wheel: 'typer', handles: 'body', mirrors: 'black', seals: 'black', blackPillar: true, wipers: 2, wing: true, skirts: true, exhaust: 'triple', fins: true,
   },
   // Toyota Hilux Revo double cab: tall blunt nose, huge chrome-barred grille between swept lamps,
   // cab with a vertical back, open load bed, tall vertical tail lamps at the bed corners, side step.
@@ -138,7 +153,9 @@ const STYLES = {
     head: { tex: 'hiluxH', shape: [[0.55, 0.55], [0.8, 0.545], [0.96, 0.56], [0.99, 0.595], [0.94, 0.615], [0.72, 0.6], [0.56, 0.595]] },
     grille: { pat: 'bars', shape: [[0, 0.38], [0.36, 0.38], [0.5, 0.48], [0.55, 0.6], [0, 0.61]] },
     tail: { tex: 'hiluxT', shape: [[0.8, 0.42], [0.955, 0.42], [0.955, 0.63], [0.8, 0.63]] },
-    plateF: 0.27, plateR: 0.27, wheel: 'hilux', handles: 'chrome', seals: 'black', blackPillar: true, wipers: 2, steps: true, chromeBelt: true,
+    indF: [[0.76, 0.567], [0.8, 0.567], [0.8, 0.592], [0.76, 0.592]],
+    indR: [[0.805, 0.5], [0.95, 0.5], [0.95, 0.535], [0.805, 0.535]], rev: [[0.805, 0.463], [0.95, 0.463], [0.95, 0.498], [0.805, 0.498]],
+    plateF: 0.27, plateR: 0.27, wheel: 'hilux', handles: 'chrome', mirrors: 'chrome', seals: 'black', blackPillar: true, wipers: 2, steps: true, chromeBelt: true,
   },
   // Toyota Fortuner (AN160): high flat bonnet, chrome grille joining the slim swept lamps, roof rails,
   // a kinked chrome belt line rising at the D-pillar, rear quarter window, horizontal tail lamps.
@@ -152,7 +169,78 @@ const STYLES = {
     head: { tex: 'suvH', shape: [[0.52, 0.548], [0.8, 0.54], [0.96, 0.555], [0.99, 0.59], [0.92, 0.61], [0.7, 0.6], [0.54, 0.592]] },
     grille: { pat: 'bars', shape: [[0, 0.44], [0.4, 0.44], [0.5, 0.5], [0.53, 0.6], [0, 0.605]] },
     tail: { tex: 'suvT', shape: [[0.5, 0.63], [0.88, 0.625], [0.99, 0.63], [0.99, 0.7], [0.9, 0.715], [0.52, 0.69]] },
-    plateF: 0.27, plateR: 0.5, wheel: 'suv', handles: 'chrome', seals: 'black', blackPillar: true, wipers: 2, rails: true, steps: true, chromeBelt: true,
+    indF: [[0.9, 0.566], [0.97, 0.572], [0.975, 0.598], [0.9, 0.6]],
+    indR: [[0.75, 0.66], [0.9, 0.66], [0.9, 0.69], [0.75, 0.69]], rev: [[0.57, 0.637], [0.72, 0.635], [0.72, 0.656], [0.57, 0.658]],
+    plateF: 0.27, plateR: 0.5, wheel: 'suv', handles: 'chrome', mirrors: 'body', seals: 'black', blackPillar: true, wipers: 2, rails: true, steps: true, chromeBelt: true,
+  },
+  // Honda City (GM6, the Pakistani "6th gen" 2021-): a compact notchback with a tall cabin and a short
+  // high boot, thick chrome brow over the grille joining the lamps, horizontal slats below, wrap-round
+  // tail lamps with a chrome strip on the boot lid. Honda Atlas: 4440 x 1694 x 1477 mm.
+  city: {
+    top: [[0, 0.39], [0.005, 0.445], [0.012, 0.495], [0.025, 0.53], [0.06, 0.56], [0.15, 0.59], [0.29, 0.645], [0.46, 0.97], [0.51, 1], [0.63, 0.99], [0.71, 0.93], [0.79, 0.79], [0.84, 0.74], [0.93, 0.73], [0.975, 0.722], [0.99, 0.67], [1, 0.5]],
+    belt: [[0, 0.5], [0.29, 0.635], [0.8, 0.715], [1, 0.705]],
+    a0: 0.295, a1: 0.46, b: 0.565, c1: 0.7, c0: 0.835, pillars: [0.565, 0.74], s1: 0.785,
+    doors: [[0.3, 0.558], [0.572, 0.745]], boot: 0.845, hoodEnd: 0.285,
+    corner: [0.36, 0.28], bow: 0.025, sh: 0.035, tumble: 0.15, crown: 0.04, flare: 0.008, deckCrown: 0.04,
+    bumper: { f: [0.11, 0.44], r: [0.12, 0.47], wrapF: 0.12, wrapR: 0.1, intakeF: [[0, 0.17], [0.5, 0.17], [0.58, 0.33], [0, 0.33]], pat: 'mesh', fogF: [[0.7, 0.21], [0.86, 0.21], [0.86, 0.28], [0.7, 0.28]], lowerR: true },
+    head: { tex: 'cityH', shape: [[0.4, 0.46], [0.66, 0.452], [0.9, 0.46], [0.985, 0.49], [0.98, 0.53], [0.86, 0.54], [0.6, 0.522], [0.42, 0.5]] },
+    grille: { pat: 'slats', shape: [[0, 0.44], [0.38, 0.445], [0.4, 0.5], [0, 0.505]] },
+    tail: { tex: 'cityT', shape: [[0.45, 0.6], [0.8, 0.592], [0.975, 0.59], [0.99, 0.65], [0.86, 0.69], [0.47, 0.684]] },
+    indF: [[0.89, 0.468], [0.96, 0.48], [0.965, 0.507], [0.89, 0.512]],
+    indR: [[0.5, 0.61], [0.64, 0.607], [0.64, 0.64], [0.5, 0.643]], rev: [[0.66, 0.606], [0.8, 0.602], [0.8, 0.632], [0.66, 0.636]],
+    plateF: 0.3, plateR: 0.5, wheel: 'city', handles: 'body', mirrors: 'body', seals: 'black', blackPillar: true, wipers: 2, fins: true, chromeBelt: true,
+  },
+  // Suzuki Bolan (Carry ST308): one-box cab-over van. Flat upright front with two square sealed-beam
+  // lamps and a small black grille, the windscreen starting just above the lamps, flat roof, vertical
+  // back with a top-hinged tailgate, sliding side door, black bumpers, mirrors and handles, 10-inch
+  // steel wheels. Pak Suzuki brochure: 3255 x 1395 x 1845 mm, wheelbase 1840 mm.
+  van: {
+    top: [[0, 0.2], [0.004, 0.3], [0.01, 0.4], [0.02, 0.5], [0.03, 0.54], [0.05, 0.56], [0.2, 0.97], [0.24, 1], [0.97, 1], [0.985, 0.985], [0.995, 0.95], [1, 0.62]],
+    belt: [[0, 0.5], [0.05, 0.56], [0.3, 0.57], [1, 0.58]],
+    a0: 0.05, a1: 0.2, b: 0.34, c1: 0.975, c0: 0.995, pillars: [0.34, 0.66], s1: 0.93, s0: 0.11, seatU: 0.2,
+    doors: [[0.08, 0.33], [0.36, 0.62]], hatch: 0.99, hoodEnd: 0.03,
+    corner: [0.12, 0.08], bow: 0.012, sh: 0.02, tumble: 0.06, crown: 0.03, flare: 0, deckCrown: 0.02,
+    bumper: { f: [0.12, 0.25], r: [0.12, 0.24], black: true, wrapF: 0.05, wrapR: 0.04 },
+    head: { tex: 'vanH', shape: [[0.62, 0.36], [0.9, 0.36], [0.9, 0.46], [0.62, 0.46]] },
+    grille: { pat: 'slats', shape: [[0, 0.37], [0.56, 0.37], [0.56, 0.45], [0, 0.45]] },
+    tail: { tex: 'vanT', shape: [[0.8, 0.28], [0.95, 0.28], [0.95, 0.5], [0.8, 0.5]] },
+    indF: [[0.62, 0.3], [0.9, 0.3], [0.9, 0.34], [0.62, 0.34]],
+    indR: [[0.805, 0.345], [0.945, 0.345], [0.945, 0.39], [0.805, 0.39]], rev: [[0.805, 0.285], [0.945, 0.285], [0.945, 0.335], [0.805, 0.335]],
+    plateF: 0.18, plateR: 0.35, wheel: 'van', handles: 'black', mirrors: 'black', seals: 'black', blackPillar: true, wipers: 2, rubberSill: true,
+  },
+  // Toyota Hiace (H200 commuter, high roof): semi-bonnet nose, tall raked screen, high flat roof, a long
+  // run of side windows, vertical back, big swept lamps, chrome-barred grille, steel wheels with caps.
+  // Toyota spec: 5380 x 1880 x 2285 mm, wheelbase 3110 mm.
+  hiace: {
+    top: [[0, 0.26], [0.005, 0.3], [0.012, 0.35], [0.025, 0.39], [0.06, 0.42], [0.1, 0.44], [0.13, 0.455], [0.25, 0.97], [0.28, 1], [0.975, 1], [0.99, 0.985], [0.997, 0.95], [1, 0.6]],
+    belt: [[0, 0.36], [0.13, 0.445], [0.3, 0.46], [1, 0.47]],
+    a0: 0.135, a1: 0.25, b: 0.3, c1: 0.98, c0: 0.996, pillars: [0.3, 0.47, 0.63, 0.8], s1: 0.96, s0: 0.16, seatU: 0.22,
+    doors: [[0.14, 0.295], [0.31, 0.46]], hatch: 0.995, hoodEnd: 0.125,
+    corner: [0.2, 0.08], bow: 0.015, sh: 0.025, tumble: 0.06, crown: 0.035, flare: 0.01, deckCrown: 0.03,
+    bumper: { f: [0.1, 0.25], r: [0.1, 0.22], wrapF: 0.06, wrapR: 0.04, intakeF: [[0, 0.11], [0.6, 0.11], [0.64, 0.19], [0, 0.19]], pat: 'mesh' },
+    head: { tex: 'hiaceH', shape: [[0.5, 0.32], [0.82, 0.32], [0.97, 0.34], [0.99, 0.38], [0.93, 0.41], [0.7, 0.4], [0.52, 0.37]] },
+    grille: { pat: 'bars', shape: [[0, 0.27], [0.45, 0.27], [0.5, 0.36], [0, 0.37]] },
+    tail: { tex: 'hiaceT', shape: [[0.84, 0.25], [0.97, 0.25], [0.97, 0.46], [0.84, 0.46]] },
+    indF: [[0.9, 0.335], [0.97, 0.343], [0.985, 0.378], [0.92, 0.395]],
+    indR: [[0.845, 0.33], [0.965, 0.33], [0.965, 0.37], [0.845, 0.37]], rev: [[0.845, 0.295], [0.965, 0.295], [0.965, 0.328], [0.845, 0.328]],
+    plateF: 0.17, plateR: 0.3, wheel: 'hiace', handles: 'black', mirrors: 'black', seals: 'black', blackPillar: true, wipers: 2,
+  },
+  // Toyota Coaster (B50/B60), the LUMS bus: a flat front with a big two-piece screen, twin round lamps
+  // in a black panel, long rows of side windows, rear window, entrance door on the kerb (left) side.
+  // Toyota spec: 6990 x 2025 x 2620 mm (approx; Pakistani buses vary), wheelbase 3935 mm.
+  coaster: {
+    top: [[0, 0.2], [0.004, 0.28], [0.01, 0.33], [0.02, 0.36], [0.035, 0.38], [0.075, 0.93], [0.1, 0.985], [0.13, 1], [0.97, 1], [0.985, 0.985], [0.995, 0.95], [1, 0.6]],
+    belt: [[0, 0.33], [0.035, 0.37], [0.2, 0.43], [1, 0.45]],
+    a0: 0.04, a1: 0.085, b: 0.16, c1: 0.97, c0: 0.993, pillars: [0.16, 0.27, 0.38, 0.49, 0.6, 0.71, 0.82], s1: 0.95, s0: 0.09, seatU: 0.07,
+    doors: [[0.07, 0.15], [0.17, 0.26]], hatch: 0.99, hoodEnd: 0.03,
+    corner: [0.2, 0.15], bow: 0.012, sh: 0.025, tumble: 0.05, crown: 0.05, flare: 0, deckCrown: 0.03,
+    bumper: { f: [0.08, 0.2], r: [0.08, 0.18], black: true, wrapF: 0.04, wrapR: 0.03 },
+    head: { tex: 'coasterH', shape: [[0.55, 0.23], [0.93, 0.23], [0.93, 0.3], [0.55, 0.3]] },
+    grille: { pat: 'slats', shape: [[0, 0.22], [0.5, 0.22], [0.5, 0.31], [0, 0.31]] },
+    tail: { tex: 'coasterT', shape: [[0.62, 0.22], [0.95, 0.22], [0.95, 0.3], [0.62, 0.3]] },
+    indF: [[0.55, 0.315], [0.75, 0.315], [0.75, 0.335], [0.55, 0.335]],
+    indR: [[0.85, 0.225], [0.94, 0.225], [0.94, 0.295], [0.85, 0.295]], rev: [[0.62, 0.31], [0.8, 0.31], [0.8, 0.33], [0.62, 0.33]],
+    plateF: 0.14, plateR: 0.36, wheel: 'coaster', handles: 'black', mirrors: 'black', seals: 'black', blackPillar: true, wipers: 2, busMirrors: true,
   },
 };
 
@@ -174,7 +262,8 @@ const HULL_STYLES = {
   pickup: { top: [[0, 0.45], [0.02, 0.58], [0.06, 0.63], [0.22, 0.66], [0.26, 0.68], [0.37, 0.97], [0.40, 1], [0.615, 1], [0.63, 0.97], [0.645, 0.67], [0.99, 0.66], [1, 0.5]], belt: [[0, 0.58], [0.26, 0.65], [1, 0.66]], a0: 0.255, a1: 0.38, b: 0.51, c1: 0.628, c0: 0.643, tumble: 0.1 },
 };
 function legacyHull(spec) {
-  const st = HULL_STYLES[spec.style] || HULL_STYLES.sedan;
+  // styles added after the handling was tuned (vans, buses, the City) use their own visual profile
+  const st = HULL_STYLES[spec.style] || STYLES[spec.style] || HULL_STYLES.sedan;
   const { length: L, width: W, height: H, wheelbase: WB, overhangF: oF, clearance: cl } = spec.dims;
   const zOf = (u) => u * L - oF - WB / 2;
   const RF = spec.tyres.rF, RRr = spec.tyres.rR;
@@ -359,7 +448,7 @@ function buildTemplate(spec, key, st, security) {
     if (j >= 11 && j <= 13 && um > s0 && um < s1) {
       if (pillars.some((p) => Math.abs(um - p) < 0.014)) return null;
       const k = pillars.filter((p) => um > p).length;
-      return (rightSide(c) ? 'R' : 'L') + ['f', 'r', 'q'][k];
+      return (rightSide(c) ? 'R' : 'L') + (['f', 'r', 'q'][k] ?? `w${k}`);
     }
     return null;
   };
@@ -411,7 +500,7 @@ function buildTemplate(spec, key, st, security) {
   const mirrorAt = (side) => {
     const u = st.a0 + 0.03, z = zOf(u), y = belt(u) + 0.075;
     const x = side * (halfW(u) - st.sh + 0.1);
-    const cap = new THREE.SphereGeometry(0.1, 10, 7, 0, Math.PI * 2, 0, Math.PI);
+    const cap = new THREE.SphereGeometry(0.1, 18, 12, 0, Math.PI * 2, 0, Math.PI);
     cap.scale(1.0, 0.55, 0.6);
     cap.translate(x, y, z + 0.02);
     return cap;
@@ -433,7 +522,9 @@ function buildTemplate(spec, key, st, security) {
     g.translate(side * (sideX(u, y) + 0.008), y, zOf(u));
     return g;
   };
-  appendTo(bodyIdx, mirrorAt(-1));
+  // mirror caps: body colour, or black plastic (Mehran, Alto VXR, vans, buses); chrome ones go in the trim
+  const capSpot = st.mirrors === 'black' ? SPOT.gloss : SPOT.paint;
+  if (st.mirrors !== 'chrome') appendTo(bodyIdx, mirrorAt(-1), capSpot);
   for (const g of mirrorBase(-1)) appendTo(bodyIdx, g, SPOT.gloss);
   const rearDoor = st.doors[1];
   if (st.handles !== 'chrome') {
@@ -454,7 +545,7 @@ function buildTemplate(spec, key, st, security) {
     const g = geo.index ? geo.toNonIndexed() : geo, p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { dv.push(p.getX(i) - hingeX, p.getY(i), p.getZ(i) - hingeZ); duv.push(...(spot || SPOT.paint)); }
   };
-  addToDoor(mirrorAt(1));
+  if (st.mirrors !== 'chrome') addToDoor(mirrorAt(1), capSpot);
   for (const g of mirrorBase(1)) addToDoor(g, SPOT.gloss);
   if (st.handles !== 'chrome') addToDoor(handleGeo(doorU1 - 0.03, 1), st.handles === 'black' ? SPOT.black : SPOT.paint);
   const doorGeo = new THREE.BufferGeometry();
@@ -560,7 +651,7 @@ function buildTemplate(spec, key, st, security) {
    */
   const decal = (shape, view, uvRect, lift = 0.004, bulge = 0, mirror = true) => {
     const out = [];
-    for (const side of mirror ? [1, -1] : [1]) {
+    for (const side of Array.isArray(mirror) ? mirror : mirror ? [1, -1] : [1]) {
       const pts = shape.map(([xf, yf]) => new THREE.Vector2(side * xf * (W / 2), yf * H));
       if (side < 0) pts.reverse();
       const tri = THREE.ShapeUtils.triangulateShape(pts, []);
@@ -608,13 +699,19 @@ function buildTemplate(spec, key, st, security) {
   const cellRect = (cell) => { const [u, v] = cellUV(cell); return [u, v, u, v]; };
 
   // lamps
+  // every lamp is one mesh: head (channel 0, low beam + DRL), tail/brake (1), reverse (2), indicators
+  // left (3) and right (4), each a decal; the small ones ride a few mm proud of the unit they sit in
   const headGeo = mergeParts([decal(st.head.shape, 'front', lampRect(st.head.tex), 0.004, 0.012), st.bumper.fogF ? decal(st.bumper.fogF, 'front', lampRect('fogH'), 0.016, 0.004) : null]);
   const tailGeo = decal(st.tail.shape, 'rear', lampRect(st.tail.tex), 0.004, 0.01);
+  const lampParts = [lampChannel(headGeo.clone(), LAMP_CH.head), lampChannel(tailGeo.clone(), LAMP_CH.tail)];
+  if (st.indF) for (const [sd, ch] of [[-1, LAMP_CH.left], [1, LAMP_CH.right]]) lampParts.push(lampChannel(decal(st.indF, 'front', lampRect('indA'), 0.014, 0.008, [sd]), ch));
+  if (st.indR) for (const [sd, ch] of [[-1, LAMP_CH.left], [1, LAMP_CH.right]]) lampParts.push(lampChannel(decal(st.indR, 'rear', lampRect('indA'), 0.013, 0.006, [sd]), ch));
+  if (st.rev) lampParts.push(lampChannel(decal(st.rev, 'rear', lampRect('revW'), 0.013, 0.006), LAMP_CH.reverse));
+  const lampGeo = mergeParts(lampParts);
 
   // ---- trim: one mesh, one atlas material
   const T = [];
   T.push(decal(st.grille.shape, 'front', patRect(st.grille.pat), 0.003, 0.004));
-  if (st.indicator) T.push(decal(st.indicator, 'front', cellRect('amber'), 0.02, 0));
   // side lamp lenses that wrap round the corner read as one lamp; add a thin dark bezel round the head lamps
   T.push(decal(outline(st.head.shape, 0.018), 'front', cellRect('gloss'), 0.002, 0));
   // wipers parked at the screen base
@@ -760,32 +857,101 @@ function buildTemplate(spec, key, st, security) {
     hd.translate(0, yr - 0.08, zRear + 0.012);
     T.push(inCell(hd, 'chrome'));
   }
+  // chrome mirror caps (Hilux) and the Coaster's big bus mirrors on stalks
+  if (st.mirrors === 'chrome') for (const sd of [-1, 1]) { const g = mirrorAt(sd); T.push(inCell(g, 'chrome')); }
+  if (st.busMirrors) {
+    for (const sd of [-1, 1]) {
+      const z0 = zOf(0) + 0.05, x0 = sd * (W / 2 - 0.05), y0 = belt(0.05) + 0.25;
+      T.push(inCell(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(x0, y0, z0 + 0.3), new THREE.Vector3(x0 + sd * 0.25, y0 + 0.2, z0), new THREE.Vector3(x0 + sd * 0.3, y0 + 0.35, z0 - 0.15)]), 8, 0.015, 5), 'gloss'));
+      T.push(inCell(roundedBox(0.2, 0.36, 0.06, 0.03).translate(x0 + sd * 0.3, y0 + 0.5, z0 - 0.18), 'gloss'));
+    }
+  }
   const nExt = T.length; // exterior trim ends here (the far LOD keeps only that)
-  // interior: dashboard, seats, rear bench (right-hand drive), all kept inside the shell
-  const zDash = zOf(st.a0 + 0.02), zB = zOf(st.b), zSeat = zB + 0.05;
+  // ---- interior, seen through the glass: dashboard with instrument binnacle and centre stack, the
+  // shell's own inside (dark headliner and door cards), seats with head restraints, centre console,
+  // gear lever (stick for manuals, a gate for automatics/CVTs), rear-view mirror. Right-hand drive.
+  const zSeatDef = zOf(st.b) + 0.05;
+  const zDash = zOf(st.a0 + 0.02), zSeat = st.seatU != null ? zOf(st.seatU) : zSeatDef;
   const floor = S.cl + 0.18;
   const roofAt = (z) => top(S.uOf(z)) - st.crown - 0.07;
+  const bus = spec.seats > 8;
   {
-    const zd0 = zOf(st.a0) + 0.1, zd1 = zOf(st.a0 + 0.02) + 0.5;
+    // the inside of the shell, flipped to face inwards (never dented: it is only seen from inside)
+    const ip = [];
+    for (let i = 0; i < innerIdx.length; i += 3) for (const k of [0, 2, 1]) { const q = innerIdx[i + k] * 3; ip.push(P[q], P[q + 1], P[q + 2]); }
+    const ig = new THREE.BufferGeometry();
+    ig.setAttribute('position', new THREE.Float32BufferAttribute(ip, 3));
+    ig.computeVertexNormals();
+    T.push(inCell(ig, 'dash'));
+    const zd0 = zOf(st.a0) + 0.1, zd1 = Math.min(zOf(st.a0 + 0.02) + 0.5, zSeat - 0.45);
     const dashTop = Math.min(belt(st.a0 + 0.03), top(S.uOf(zd0))) - 0.015;
-    const dash = roundedBox(W * 0.86, 0.2, zd1 - zd0, 0.06);
+    const dash = roundedBox(W * 0.86, 0.2, Math.max(0.2, zd1 - zd0), 0.06);
     dash.translate(0, dashTop - 0.1, (zd0 + zd1) / 2);
     T.push(inCell(dash, 'dash'));
-    for (const s of [-1, 1]) {
+    // instrument binnacle hood in front of the driver, centre stack with a screen
+    const bin = roundedBox(0.34, 0.07, 0.16, 0.05);
+    bin.translate(W * 0.22, dashTop + 0.03, zd1 - 0.1);
+    T.push(inCell(bin, 'gloss'));
+    const scr = new THREE.BoxGeometry(0.2, 0.12, 0.02);
+    scr.rotateX(-0.25);
+    scr.translate(0, dashTop - 0.06, zd1 + 0.01);
+    T.push(inCell(scr, spec.style === 'mehran' || spec.style === 'van' ? 'grey' : 'glassLod'));
+    for (const sd of [-1, 1]) { const vent = new THREE.BoxGeometry(0.08, 0.04, 0.01); vent.translate(sd * 0.07, dashTop - 0.02, zd1 + 0.012); T.push(inCell(vent, 'grey')); }
+    // rear-view mirror on its stalk at the top of the windscreen
+    const ym = top(st.a1) - 0.09, zm = zOf(st.a1) + 0.1;
+    T.push(inCell(roundedBox(0.24, 0.06, 0.03, 0.02).translate(0, ym, zm), 'gloss'));
+    T.push(inCell(new THREE.CylinderGeometry(0.008, 0.008, 0.07, 5).translate(0, ym + 0.05, zm - 0.02), 'gloss'));
+    // front seats: cushion, raked back, head restraint
+    for (const sd of [-1, 1]) {
       const cush = roundedBox(0.5, 0.12, 0.52, 0.05);
-      cush.translate(s * W * 0.22, floor + 0.24, zSeat);
+      cush.translate(sd * W * 0.22, floor + 0.24, zSeat);
       T.push(inCell(cush, 'fabric'));
       const yTop = Math.min(floor + 1.0, roofAt(zSeat + 0.38) - 0.1);
       const bh = yTop - 0.12 - (floor + 0.3);
       const back = roundedBox(0.5, bh, 0.12, 0.05);
       back.rotateX(-0.2);
-      back.translate(s * W * 0.22, floor + 0.3 + bh / 2, zSeat + 0.3);
+      back.translate(sd * W * 0.22, floor + 0.3 + bh / 2, zSeat + 0.3);
       T.push(inCell(back, 'fabric'));
       const rest = roundedBox(0.26, 0.16, 0.09, 0.04);
-      rest.translate(s * W * 0.22, yTop - 0.04, zSeat + 0.38);
+      rest.translate(sd * W * 0.22, yTop - 0.04, zSeat + 0.38);
       T.push(inCell(rest, 'fabric'));
     }
-    if (spec.seats >= 4) {
+    // centre console and gear lever between the seats
+    if (!bus && spec.style !== 'van') {
+      const con = roundedBox(0.18, 0.16, 0.6, 0.04);
+      con.translate(0, floor + 0.18, zSeat - 0.15);
+      T.push(inCell(con, 'dash'));
+      const auto = spec.trans && spec.trans.type !== 'manual';
+      const lever = new THREE.CylinderGeometry(0.008, 0.01, auto ? 0.1 : 0.2, 6);
+      lever.rotateX(0.25);
+      lever.translate(0, floor + 0.3 + (auto ? 0.05 : 0.1), zSeat - 0.35);
+      T.push(inCell(lever, 'chrome'));
+      T.push(inCell(new THREE.SphereGeometry(auto ? 0.03 : 0.025, 8, 6).scale(1, auto ? 1.4 : 1, 1).translate(0, floor + 0.3 + (auto ? 0.11 : 0.2), zSeat - 0.38), 'gloss'));
+    } else {
+      // cab-over vans and buses: the lever comes up through the floor beside the driver
+      const lever = new THREE.CylinderGeometry(0.009, 0.012, 0.5, 6);
+      lever.rotateX(-0.3);
+      lever.translate(W * 0.02, floor + 0.25, zSeat - 0.2);
+      T.push(inCell(lever, 'chrome'));
+      T.push(inCell(new THREE.SphereGeometry(0.028, 8, 6).translate(W * 0.02, floor + 0.49, zSeat - 0.28), 'gloss'));
+    }
+    if (bus) {
+      // rows of two-plus-one (Coaster) or bench rows (Hiace) back to the rear
+      const zEnd = zOf(st.c1) - 0.35;
+      const pitch = spec.style === 'coaster' ? 0.78 : 0.88;
+      for (let z = zSeat + 0.85; z < zEnd; z += pitch) {
+        const cols = spec.style === 'coaster' ? [[-W * 0.2, 0.78], [W * 0.29, 0.4]] : [[0, W * 0.78]];
+        for (const [x, w] of cols) {
+          T.push(inCell(roundedBox(w, 0.12, 0.45, 0.05).translate(x, floor + 0.26, z), 'fabric'));
+          const yTop = Math.min(floor + 1.0, roofAt(z + 0.3) - 0.08);
+          const bh = Math.max(0.3, yTop - (floor + 0.32));
+          const bb = roundedBox(w, bh, 0.1, 0.04);
+          bb.rotateX(-0.15);
+          bb.translate(x, floor + 0.32 + bh / 2, z + 0.24);
+          T.push(inCell(bb, 'fabric'));
+        }
+      }
+    } else if (spec.seats >= 4) {
       const zLim = st.bed ? zOf(st.c1) - 0.06 : zOf(Math.min(st.c0, st.pillars?.[1] ?? st.c0));
       const zr = Math.min(zLim - 0.42, zSeat + 0.95);
       const b = roundedBox(W * 0.8, 0.14, 0.48, 0.05);
@@ -797,6 +963,7 @@ function buildTemplate(spec, key, st, security) {
       bb.rotateX(-0.2);
       bb.translate(0, floor + 0.3 + bh / 2, zr + 0.26);
       T.push(inCell(bb, 'fabric'));
+      for (const sd of [-1, 1]) { const hr = roundedBox(0.24, 0.13, 0.08, 0.04); hr.translate(sd * W * 0.26, floor + 0.3 + bh + 0.02, zr + 0.3); T.push(inCell(hr, 'fabric')); }
     }
   }
   const trimGeo = mergeParts([...T, ...liners]);
@@ -882,7 +1049,7 @@ function buildTemplate(spec, key, st, security) {
   return {
     S, us, nr, P: new Float32Array(P), UV: new Float32Array(UV), NRM: new Float32Array(NRM), loftVerts,
     bodyIdx, fullIdx, glassIdx, innerIdx, lodGeo, doorGeo, doorGlassGeo, hingeX, hingeZ, doorU0, doorU1,
-    bumpF, bumpR, headGeo, tailGeo, trimGeo, detail, plateF, plateR,
+    bumpF, bumpR, headGeo, tailGeo, lampGeo, trimGeo, detail, plateF, plateR, livery: detail?.livery || null,
     zDash, zSeat, floor, zFront, zRear,
   };
 }
@@ -1069,22 +1236,44 @@ function detailTextures(spec, st, S, t) {
   rect(st.a0, vj(13.6), st.a1, vj(14.5), '#0b0b0b', glossB);
   // Type R: red pinstripe on the front lip is geometry; black roof edge spoiler
   if (st.fins) rect(0.6, vj(16.9), 0.66, vj(17), '#0b0b0b', glossB);
-  // security lettering on the front doors
+  // campus security livery: white reflective "CAMPUS SECURITY" across the doors and a double stripe the
+  // length of the car, on navy paint. Drawn at alpha 0.5 = "use this colour, not a tint of the paint"
+  // (see paintLayers); the text is drawn mirrored because u runs front-to-back, which reads backwards
+  // on the right flank, and the shader mirrors the livery box again on the left flank.
+  let livery = null;
   if (t.security) {
-    const [u0, u1] = st.doors[0];
+    const busy = t.security === 'lums';
+    const u0 = busy ? 0.3 : st.doors[0][0] + 0.012, u1 = busy ? 0.8 : (st.doors[1] || st.doors[0])[1] - 0.012;
+    const v0 = vj(busy ? 6.2 : 5.4), v1 = vj(busy ? 9.2 : 8.6);
+    livery = [u0, v0, u1, v1];
+    const lums = t.security === 'lums';
+    const W2 = lums ? 'rgba(18,52,128,0.5)' : 'rgba(255,255,255,0.5)';
+    const text = lums ? 'LUMS  SHUTTLE' : 'CAMPUS SECURITY';
     g.save();
-    g.fillStyle = '#0d2a5c';
-    g.font = 'bold 26px Arial, sans-serif';
+    g.fillStyle = W2;
+    g.fillRect(0, Y(vj(4.95)), Wd, Y(vj(4.4)) - Y(vj(4.95)));
+    g.fillRect(0, Y(vj(4.25)), Wd, Y(vj(4.1)) - Y(vj(4.25)));
+    g.restore();
+    g.save();
+    g.beginPath(); g.rect(X(u0), Y(v1), X(u1) - X(u0), Y(v0) - Y(v1)); g.clip();
+    g.fillStyle = 'rgba(255,255,255,1)';
+    g.fillRect(X(u0), Y(v1), X(u1) - X(u0), Y(v0) - Y(v1)); // plain paint under the lettering
+    g.translate(X((u0 + u1) / 2), Y((v0 + v1) / 2));
+    g.scale(-1, 1);
+    const boxW = X(u1) - X(u0), boxH = Y(v0) - Y(v1);
+    g.font = `bold ${Math.round(boxH * 0.42)}px Arial Black, Arial, sans-serif`;
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.translate(X((u0 + u1) / 2), Y(vj(6.5)));
-    g.scale(1, -1); // the j axis runs up the texture
-    g.scale(1, -1);
-    g.fillText('CAMPUS SECURITY', 0, 0);
+    const tw = g.measureText(text).width;
+    g.scale(Math.min(1, (boxW * 0.94) / tw), 1);
+    g.globalCompositeOperation = 'destination-out';
+    g.fillStyle = '#000';
+    g.fillText(text, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = W2;
+    g.fillText(text, 0, 0);
     g.restore();
-    g.save();
-    g.fillStyle = '#0d2a5c';
-    g.fillRect(X(0), Y(vj(5.2)), Wd, Y(vj(4.7)) - Y(vj(5.2)));
-    g.restore();
+    h.fillStyle = 'rgb(255,60,0)';
+    h.fillRect(X(u0), Y(v1), X(u1) - X(u0), Y(v0) - Y(v1));
   }
   // ---- bumpers (v 0.005..0.115): intakes, black lower lips, plate recess
   const B = st.bumper;
@@ -1131,7 +1320,7 @@ function detailTextures(spec, st, S, t) {
   const tm = new THREE.CanvasTexture(c), to = new THREE.CanvasTexture(o);
   tm.colorSpace = THREE.SRGBColorSpace;
   tm.anisotropy = to.anisotropy = 8;
-  const out = { map: tm, orm: to };
+  const out = { map: tm, orm: to, livery };
   DETAIL_CACHE.set(key, out);
   return out;
 }
@@ -1149,7 +1338,8 @@ function jAtX(sec, x) {
 /** Build a car. Returns the model description used by Vehicle and the vehicles system. */
 export function buildCar(spec, opts) {
   const { key, st } = styleOf(spec);
-  const security = !!opts.security;
+  // livery: 'security' (campus security pickups), 'lums' (the university's buses and shuttles) or none
+  const security = opts.security ? 'security' : opts.livery || false;
   const tkey = `${spec.style}|${key}|${spec.dims.length}|${spec.dims.width}|${security}`;
   let t = TEMPLATES.get(tkey);
   if (!t) { t = buildTemplate(spec, key, st, security); TEMPLATES.set(tkey, t); }
@@ -1176,7 +1366,9 @@ export function buildCar(spec, opts) {
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, d.height / 2, 0), d.length * 0.6);
     return g;
   };
-  const paint = paintMaterial(opts.color, t.detail);
+  // dust: every Lahore car wears some; older and working vehicles more (opts.dirt overrides)
+  const dirt = opts.dirt ?? Math.min(0.7, Math.random() ** 2 * 0.4 + ({ mehran: 0.15, van: 0.2, coaster: 0.12, hiace: 0.12, pickup: 0.08 }[spec.style] || 0.02));
+  const paint = paintMaterial(opts.color, t.detail, { dirt, livery: t.livery });
   const root = new THREE.Group();
   const detail = new THREE.Group(); // everything close up; swapped for the LOD far away
   root.add(detail);
@@ -1184,8 +1376,6 @@ export function buildCar(spec, opts) {
   const body = new THREE.Mesh(bodyGeo, paint);
   body.castShadow = true;
   detail.add(body);
-  const inner = new THREE.Mesh(sub(t.innerIdx), m.interior); // dark inside of the shell, seen through the glass
-  detail.add(inner);
   // glass: while every pane is whole they draw as one mesh (glassAll); the per-pane meshes take over
   // when one cracks or shatters (see splitGlass in the vehicles system)
   const glass = [];
@@ -1217,8 +1407,9 @@ export function buildCar(spec, opts) {
     doorPivot.add(mesh);
     glass.push({ mesh, kind: 'Rf', state: 0 });
   }
-  // the inside of the door skin (seen when it swings open)
+  // the inside of the door skin (seen when it swings open; drawn only then, see the vehicles system)
   const doorInner = new THREE.Mesh(doorGeo, m.interior);
+  doorInner.visible = false;
   doorPivot.add(doorInner);
 
   // bumpers (paint, or black for the Mehran: its detail map paints them black), plates ride on them
@@ -1234,16 +1425,24 @@ export function buildCar(spec, opts) {
   detail.add(trimMesh);
   const sw = new THREE.Mesh(steeringWheelGeo(), m.atlas);
   const swPivot = new THREE.Group();
-  swPivot.position.set(W * 0.22, belt(st.a0) + 0.08, t.zDash + 0.42);
-  swPivot.rotation.x = -1.15;
+  if (st.seatU != null) {
+    // cab-over vans and buses: a big, flatter wheel in front of the seat
+    swPivot.position.set(W * 0.22, t.floor + 0.82, t.zSeat - 0.42);
+    swPivot.rotation.x = -0.75;
+    if (spec.seats > 8) swPivot.scale.setScalar(1.25);
+  } else {
+    swPivot.position.set(W * 0.22, belt(st.a0) + 0.08, Math.min(t.zDash + 0.42, t.zSeat - 0.42));
+    swPivot.rotation.x = -1.15;
+  }
   swPivot.add(sw);
   detail.add(swPivot);
 
   // lamps
-  const L2 = lampMaterials();
-  const head = new THREE.Mesh(t.headGeo, L2.head);
-  const tail = new THREE.Mesh(t.tailGeo, L2.tail);
-  detail.add(head, tail);
+  const lampMat = lampMaterial();
+  const lamps = new THREE.Mesh(t.lampGeo, lampMat);
+  detail.add(lamps);
+  const L2 = { head: lampMat, tail: lampMat };
+  const head = lamps, tail = lamps;
 
   // plates: front on the front bumper (falls off with it), rear on the tailgate / boot or bumper
   const pm = plateMaterial(opts.plate);
@@ -1259,7 +1458,7 @@ export function buildCar(spec, opts) {
   if (rOnBumper) { pr.position.set(0, pR.y - rb.position.y, pR.z - rb.position.z); rb.add(pr); }
   else { pr.position.set(0, pR.y, pR.z); detail.add(pr); }
 
-  if (opts.security) {
+  if (security === 'security') {
     // campus security: roof light bar (black base, amber lenses); the lettering is in the detail map
     const bar = new THREE.Mesh(lightbarGeo(), m.amber);
     const u = (st.a1 + st.b) / 2;
@@ -1288,7 +1487,7 @@ export function buildCar(spec, opts) {
   const { zSeat, floor } = t;
   return {
     root, body, paint, glass, door: { pivot: doorPivot, mesh: doorMesh, angle: 0, max: 1.15 },
-    wheels, head, tail, lights: L2, bumpers: [fb, rb], trim: trimMesh, steeringWheel: swPivot,
+    wheels, head, tail, lamps, lights: L2, bumpers: [fb, rb], trim: trimMesh, steeringWheel: swPivot, doorInner,
     hull: legacyHull(spec),
     deform: [{ mesh: body, geo: full, orig: pos.slice() }, { mesh: doorMesh, geo: doorMesh.geometry, orig: doorMesh.geometry.attributes.position.array.slice() }],
     seat: new THREE.Vector3(W * 0.22, floor + 0.3, zSeat),
@@ -1299,14 +1498,13 @@ export function buildCar(spec, opts) {
     tailZ: t.zRear,
     headZ: t.zFront,
     lodKey: tkey,
-    inner,
   };
 }
 
 /** Rim radius from the tyre: R = rim/2 + sidewall, so rim = R - section height (from the spec's size code where known). */
 function rimRadius(spec, R) {
   // the specs carry the overall radius; recover the rim from typical aspect ratios per style
-  const rimIn = { mehran: 12, alto: 13, sedan: 16, fastback: spec.tyres.rF > 0.32 && spec.dims.width > 1.85 ? 19 : 17, pickup: 17, suv: 18 }[spec.style];
+  const rimIn = { mehran: 12, alto: 13, sedan: 16, fastback: spec.tyres.rF > 0.32 && spec.dims.width > 1.85 ? 19 : 17, pickup: 17, suv: 18, city: 15, van: 10, hiace: 15, coaster: 17.5 }[spec.style];
   if (rimIn) return rimIn * 0.0127 + 0.012;
   return R - Math.max(0.07, R * 0.32);
 }
