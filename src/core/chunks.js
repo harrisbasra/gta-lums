@@ -79,6 +79,7 @@ function splitInstanced(im, cell) {
     n.castShadow = im.castShadow;
     n.receiveShadow = im.receiveShadow;
     n.name = im.name;
+    if (im.userData.lodFar) { n.userData.lodNear = im.userData.lodNear; n.userData.lodFar = im.userData.lodFar; }
     n.computeBoundingSphere();
     out.push(n);
   }
@@ -121,12 +122,16 @@ export function chunkify(root, cell = CELL) {
   return chunks;
 }
 
-/** Hide chunks beyond the draw distance, and drop shadow casting beyond the shadow distance. */
+/**
+ * Hide chunks beyond the draw distance, drop shadow casting beyond the shadow distance, and swap
+ * chunks that carry a far LOD (userData.lodFar, e.g. trees without their leaf cards) beyond `lod`.
+ */
 export class Streamer {
-  constructor(chunks, drawDistance, shadowDistance) {
+  constructor(chunks, drawDistance, shadowDistance, lodDistance = 90) {
     this.chunks = chunks;
     this.draw = drawDistance;
     this.shadow = shadowDistance;
+    this.lod = lodDistance;
     this.tick = 0;
   }
   update(focus) {
@@ -137,17 +142,26 @@ export class Streamer {
       const d = Math.hypot(c.userData.centre.x - focus.x, c.userData.centre.z - focus.z) - c.userData.radius;
       c.visible = d < this.draw;
       if (c.userData.castsShadow === undefined) c.userData.castsShadow = c.castShadow;
-      c.castShadow = c.userData.castsShadow && d < this.shadow;
+      // trees (chunks with a far LOD) cast shadows only out to their LOD range: leaf cards in the
+      // shadow map are the single biggest cost on high
+      c.castShadow = c.userData.castsShadow && d < (c.userData.lodFar ? Math.min(this.shadow, this.lod * 1.3) : this.shadow);
+      if (c.userData.lodFar) {
+        const g = d < this.lod ? c.userData.lodNear : c.userData.lodFar;
+        if (c.geometry !== g) c.geometry = g;
+      }
     }
   }
 }
 
 /**
  * Quality presets: draw distance (m), shadow distance, shadow map size, pixel-ratio cap, fog density
- * (FogExp2: ~90% faded at the draw distance, so far cells do not pop, but clear up close).
+ * (FogExp2: ~90% faded at the draw distance, so far cells do not pop, but clear up close), and the
+ * distance at which chunks with a far LOD (trees) switch to it.
  */
 export const QUALITY = {
-  low: { draw: 220, shadow: 0, shadowMap: 0, pixelRatio: 0.85, peds: 20, fog: 0.0072 },
-  medium: { draw: 330, shadow: 90, shadowMap: 2048, pixelRatio: 1, peds: 40, fog: 0.0048 },
-  high: { draw: 600, shadow: 160, shadowMap: 4096, pixelRatio: 1.75, peds: 70, fog: 0.0026 },
+  low: { draw: 220, shadow: 0, shadowMap: 0, pixelRatio: 0.85, peds: 20, fog: 0.0072, lod: 60 },
+  medium: { draw: 330, shadow: 90, shadowMap: 2048, pixelRatio: 1, peds: 40, fog: 0.0048, lod: 60 },
+  high: { draw: 600, shadow: 160, shadowMap: 4096, pixelRatio: 1.75, peds: 70, fog: 0.0026, lod: 70 },
+  // ultra: high plus ambient occlusion, a filmic grade, a wider shadow map and the full draw distance
+  ultra: { draw: 900, shadow: 220, shadowMap: 4096, pixelRatio: 2, peds: 90, fog: 0.0019, lod: 100 },
 };
