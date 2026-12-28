@@ -13,7 +13,7 @@ export const UP = new THREE.Vector3(0, 1, 0);
 /** Gaussian-ish random in [-1, 1] (sum of three uniforms), used for weapon spread cones. */
 export const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
 
-/** 'low' | 'medium' | 'high', set by the settings menu as window.__lumsQuality. */
+/** 'low' | 'medium' | 'high' | 'ultra', set by the settings menu as window.__lumsQuality. */
 export function quality(game) {
   return (typeof window !== 'undefined' && window.__lumsQuality) || game?.settings?.quality || 'medium';
 }
