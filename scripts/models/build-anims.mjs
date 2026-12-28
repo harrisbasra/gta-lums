@@ -6,7 +6,7 @@ import { prune, resample, dedup, quantize, meshopt } from '@gltf-transform/funct
 import { MeshoptEncoder } from 'meshoptimizer';
 const [src1, src2, out] = process.argv.slice(2);
 const KEEP1 = ['Idle_Loop','Walk_Loop','Jog_Fwd_Loop','Sprint_Loop','Jump_Start','Jump_Loop','Jump_Land','Pistol_Aim_Neutral','Pistol_Aim_Up','Pistol_Aim_Down','Pistol_Idle_Loop','Pistol_Shoot','Pistol_Reload','Punch_Jab','Punch_Cross','Death01','Driving_Loop','Sitting_Idle_Loop','Sitting_Talking_Loop','Sitting_Enter','Sitting_Exit','Idle_Talking_Loop','Hit_Chest','Hit_Head','Crouch_Idle_Loop','Crouch_Fwd_Loop','Roll','Dance_Loop','Interact','PickUp_Table','Push_Loop','Sword_Attack','Fixing_Kneeling','Idle_Torch_Loop','Spell_Simple_Shoot','Walk_Formal_Loop'];
-const KEEP2 = ['Idle_TalkingPhone_Loop','Idle_FoldArms_Loop','Yes','Idle_No_Loop','OverhandThrow','Walk_Carry_Loop'];
+const KEEP2 = ['Idle_TalkingPhone_Loop','Idle_FoldArms_Loop','Yes','Idle_No_Loop','OverhandThrow','Walk_Carry_Loop','Consume','Idle_Rail_Loop','Idle_Rail_Call','Hit_Knockback','LayToIdle','Chest_Open'];
 const rename = (n) => {
   if (n === 'root') return n;
   let m = n.replace(/^DEF-/, '');
