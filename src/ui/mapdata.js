@@ -429,6 +429,7 @@ export function collectBlips(game, near = null, range = Infinity) {
     }
   }
   for (const m of game.missions?.blips?.() || []) out.push({ ...m, edge: true });
+  for (const m of game.minigames?.blips?.() || []) if (inRange(m)) out.push(m); // lettered rings where minigames start
   if (game.waypoint) out.push({ x: game.waypoint.x, z: game.waypoint.z, kind: 'waypoint', color: '#f0c25a', edge: true });
   return out;
 }
